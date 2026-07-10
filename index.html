@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bookmark Organiser — Yer İmi Düzenleyici</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <span class="logo">🔖</span>
+      <div>
+        <h1>Bookmark Organiser</h1>
+        <p class="tagline">Yer imlerinizi otomatik olarak sınıflandırın ve klasörleyin</p>
+      </div>
+    </div>
+    <div class="header-note">🔒 Tüm işlemler tarayıcınızda yapılır — hiçbir veri sunucuya gönderilmez.</div>
+  </header>
+
+  <main>
+    <!-- Yükleme bölümü -->
+    <section id="uploadSection" class="upload-section">
+      <div id="dropZone" class="drop-zone">
+        <div class="drop-inner">
+          <div class="drop-icon">📥</div>
+          <h2>Yer imi dosyanızı buraya sürükleyin</h2>
+          <p>Tarayıcınızdan dışa aktardığınız <strong>.html</strong> dosyası veya <strong>.json</strong></p>
+          <div class="drop-buttons">
+            <button id="browseBtn" class="btn btn-primary">Dosya Seç</button>
+            <button id="demoBtn" class="btn btn-ghost">Örnek veriyle dene</button>
+          </div>
+          <input type="file" id="fileInput" accept=".html,.htm,.json" multiple hidden>
+          <details class="help">
+            <summary>Yer imlerimi tarayıcıdan nasıl dışa aktarırım?</summary>
+            <ul>
+              <li><strong>Chrome / Edge:</strong> Yer İşaretleri Yöneticisi → ⋮ → “Yer işaretlerini dışa aktar”</li>
+              <li><strong>Firefox:</strong> Yer İmleri → Tüm Yer İmlerini Göster → İçe/Dışa Aktar → “HTML'e Aktar”</li>
+              <li><strong>Safari:</strong> Dosya → Dışa Aktar → Yer İmleri</li>
+            </ul>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Çalışma alanı -->
+    <section id="workspace" class="workspace hidden">
+      <!-- Üst araç çubuğu -->
+      <div class="toolbar">
+        <div id="stats" class="stats"></div>
+        <div class="toolbar-actions">
+          <div class="opt-group" title="Bir klasöre atanmak için gereken en düşük eşleşme skoru">
+            <label>Eşik</label>
+            <input type="number" id="minScore" value="2" min="1" max="20" step="1">
+          </div>
+          <div class="opt-group" title="Bir yer imi en fazla kaç klasöre atansın (çoklu üyelik)">
+            <label>Maks. klasör</label>
+            <input type="number" id="maxCategories" value="3" min="1" max="6" step="1">
+          </div>
+          <button id="reclassifyBtn" class="btn btn-ghost" title="Ayarlarla yeniden sınıflandır">🔄 Yeniden</button>
+          <button id="exportHtmlBtn" class="btn btn-primary">⬇ HTML</button>
+          <button id="exportJsonBtn" class="btn btn-secondary">⬇ JSON</button>
+          <button id="newFileBtn" class="btn btn-ghost">Yeni dosya</button>
+        </div>
+      </div>
+
+      <div class="workspace-body">
+        <!-- Kenar çubuğu: klasörler -->
+        <aside class="sidebar">
+          <h3 class="sidebar-title">Klasörler</h3>
+          <ul id="categoryList" class="category-list"></ul>
+        </aside>
+
+        <!-- Ana içerik -->
+        <div class="content">
+          <div class="content-head">
+            <input type="search" id="searchInput" placeholder="🔍 Başlık veya URL ara…">
+            <span id="resultCount" class="result-count"></span>
+          </div>
+          <div id="bookmarkGrid" class="bookmark-grid"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <footer class="app-footer">
+    Bir yer imi birden fazla klasöre ait olabilir · Verileriniz cihazınızdan çıkmaz
+  </footer>
+
+  <script src="js/categorizer.js"></script>
+  <script src="js/parser.js"></script>
+  <script src="js/exporter.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
