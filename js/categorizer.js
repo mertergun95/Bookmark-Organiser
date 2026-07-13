@@ -1,271 +1,54 @@
 /**
  * categorizer.js
- * Kural tabanlı otomatik sınıflandırma motoru.
+ * İki sınıflandırma motoru:
  *
- * Tarayıcıda linklerin gerçek içeriğini çekmek CORS nedeniyle mümkün olmadığından,
- * sınıflandırma üç sinyal üzerinden yapılır:
- *   1. domain (ör. github.com)
- *   2. URL yolu / query (ör. /watch?v=)
- *   3. bookmark başlığı (title) içindeki anahtar kelimeler
+ *   A) ÖĞRENEN MOTOR (öncelikli) — Dosyada zaten klasörlenmiş yer imleri varsa:
+ *      - Kullanıcının mevcut klasörlerini KORUR (emek verilmiş yapı bozulmaz).
+ *      - Bu klasörlerden bir model öğrenir (domain -> klasör, başlık kelimesi -> klasör).
+ *      - Dosyalanmamış (kök) yer imlerini bu modele göre uygun klasörlere yerleştirir.
  *
- * Her kategori bir kurallar kümesidir. Bir bookmark birden fazla kategoriye
- * uyabilir -> çoklu üyelik (bir yer imi birden fazla klasöre ait olabilir).
+ *   B) KURAL MOTORU (yedek) — Düz/klasörsüz bir dışa aktarma için:
+ *      - Domain, URL yolu ve başlık anahtar kelimeleriyle konu bazlı sınıflandırır.
+ *
+ * Her iki motorda da bir yer imi birden fazla klasöre ait olabilir (çoklu üyelik).
  */
 
-const CATEGORY_RULES = [
-  {
-    id: 'development',
-    name: 'Yazılım & Geliştirme',
-    icon: '💻',
-    domains: [
-      'github.com', 'gitlab.com', 'bitbucket.org', 'stackoverflow.com',
-      'stackexchange.com', 'npmjs.com', 'pypi.org', 'developer.mozilla.org',
-      'codepen.io', 'jsfiddle.net', 'codesandbox.io', 'replit.com',
-      'dev.to', 'hashnode.com', 'sourceforge.net', 'jetbrains.com',
-      'docker.com', 'kubernetes.io', 'rust-lang.org', 'golang.org',
-      'go.dev', 'python.org', 'nodejs.org', 'php.net', 'ruby-lang.org',
-      'vercel.com', 'netlify.com', 'digitalocean.com', 'heroku.com',
-      'raw.githubusercontent.com', 'readthedocs.io', 'localhost',
-    ],
-    keywords: [
-      'github', 'api', 'sdk', 'documentation', 'docs', 'javascript', 'python',
-      'java ', 'typescript', 'react', 'vue', 'angular', 'node', 'programming',
-      'developer', 'framework', 'library', 'compiler', 'debug', 'algorithm',
-      'devops', 'kubernetes', 'docker', 'backend', 'frontend', 'database',
-      'sql', 'regex', 'git ', 'terminal', 'cli', 'yazılım', 'kodlama', 'geliştirici',
-    ],
-    pathHints: ['/repos/', '/pull/', '/issues/', '/blob/', '/api/', '/docs/'],
-  },
-  {
-    id: 'video',
-    name: 'Video & Eğlence',
-    icon: '🎬',
-    domains: [
-      'youtube.com', 'youtu.be', 'vimeo.com', 'netflix.com', 'twitch.tv',
-      'dailymotion.com', 'hulu.com', 'disneyplus.com', 'primevideo.com',
-      'blutv.com', 'exxen.com', 'gain.tv', 'tabii.com',
-    ],
-    keywords: [
-      'youtube', 'video', 'watch', 'film', 'movie', 'dizi', 'series',
-      'trailer', 'episode', 'stream', 'izle', 'twitch', 'netflix',
-    ],
-    pathHints: ['/watch', '/embed/', '/video/', '/v/'],
-  },
-  {
-    id: 'social',
-    name: 'Sosyal Medya',
-    icon: '💬',
-    domains: [
-      'facebook.com', 'twitter.com', 'x.com', 'instagram.com', 'linkedin.com',
-      'reddit.com', 'tiktok.com', 'pinterest.com', 'tumblr.com', 'snapchat.com',
-      'threads.net', 'mastodon.social', 'discord.com', 'telegram.org', 't.me',
-      'whatsapp.com', 'quora.com', 'ekşisozluk.com', 'eksisozluk.com',
-    ],
-    keywords: [
-      'facebook', 'twitter', 'instagram', 'linkedin', 'reddit', 'tiktok',
-      'sosyal', 'social', 'profile', 'takip', 'follow', 'discord',
-    ],
-    pathHints: ['/profile/', '/u/', '/user/', '/r/'],
-  },
-  {
-    id: 'news',
-    name: 'Haber & Güncel',
-    icon: '📰',
-    domains: [
-      'nytimes.com', 'bbc.com', 'bbc.co.uk', 'cnn.com', 'theguardian.com',
-      'reuters.com', 'bloomberg.com', 'aljazeera.com', 'hurriyet.com.tr',
-      'milliyet.com.tr', 'sozcu.com.tr', 'cumhuriyet.com.tr', 'ntv.com.tr',
-      'haberturk.com', 'cnnturk.com', 'trthaber.com', 'aa.com.tr',
-      'medium.com', 'substack.com', 'wired.com', 'techcrunch.com',
-      'theverge.com', 'arstechnica.com', 'engadget.com',
-    ],
-    keywords: [
-      'haber', 'news', 'gündem', 'gundem', 'article', 'makale', 'blog',
-      'gazete', 'press', 'report', 'güncel', 'politika', 'ekonomi haber',
-    ],
-    pathHints: ['/news/', '/article/', '/haber/', '/story/', '/2023/', '/2024/', '/2025/', '/2026/'],
-  },
-  {
-    id: 'shopping',
-    name: 'Alışveriş',
-    icon: '🛒',
-    domains: [
-      'amazon.com', 'amazon.com.tr', 'ebay.com', 'aliexpress.com',
-      'trendyol.com', 'hepsiburada.com', 'n11.com', 'gittigidiyor.com',
-      'sahibinden.com', 'ciceksepeti.com', 'morhipo.com', 'boyner.com.tr',
-      'etsy.com', 'walmart.com', 'target.com', 'ikea.com', 'teknosa.com',
-      'mediamarkt.com.tr', 'vatanbilgisayar.com',
-    ],
-    keywords: [
-      'shop', 'store', 'buy', 'satın al', 'alışveriş', 'sepet', 'cart',
-      'ürün', 'product', 'fiyat', 'price', 'indirim', 'discount', 'mağaza',
-    ],
-    pathHints: ['/product/', '/dp/', '/urun/', '/p-', '/cart', '/checkout'],
-  },
-  {
-    id: 'education',
-    name: 'Eğitim & Öğrenme',
-    icon: '🎓',
-    domains: [
-      'coursera.org', 'udemy.com', 'edx.org', 'khanacademy.org',
-      'udacity.com', 'pluralsight.com', 'skillshare.com', 'duolingo.com',
-      'wikipedia.org', 'wikimedia.org', 'scholar.google.com', 'ted.com',
-      'freecodecamp.org', 'w3schools.com', 'geeksforgeeks.org',
-      'mit.edu', 'stanford.edu', 'harvard.edu', 'academia.edu',
-      'researchgate.net', 'arxiv.org', 'jstor.org',
-    ],
-    keywords: [
-      'course', 'kurs', 'tutorial', 'öğren', 'learn', 'eğitim', 'education',
-      'lesson', 'ders', 'university', 'üniversite', 'academy', 'akademi',
-      'wikipedia', 'research', 'araştırma', 'paper', 'study', 'sınav', 'ödev',
-    ],
-    pathHints: ['/course/', '/learn/', '/wiki/', '/tutorial/', '/lesson/'],
-  },
-  {
-    id: 'design',
-    name: 'Tasarım & Kreatif',
-    icon: '🎨',
-    domains: [
-      'dribbble.com', 'behance.net', 'figma.com', 'canva.com',
-      'unsplash.com', 'pexels.com', 'pixabay.com', 'freepik.com',
-      'flaticon.com', 'fonts.google.com', 'coolors.co', 'awwwards.com',
-      'adobe.com', 'sketch.com', 'invisionapp.com',
-    ],
-    keywords: [
-      'design', 'tasarım', 'ui', 'ux', 'font', 'icon', 'ikon', 'illustration',
-      'mockup', 'palette', 'renk', 'creative', 'kreatif', 'logo', 'brand',
-      'photoshop', 'illustrator', 'figma', 'inspiration', 'ilham',
-    ],
-    pathHints: ['/shots/', '/gallery/', '/design/'],
-  },
-  {
-    id: 'finance',
-    name: 'Finans & Bankacılık',
-    icon: '💰',
-    domains: [
-      'paypal.com', 'coinbase.com', 'binance.com', 'binance.tr',
-      'kraken.com', 'tradingview.com', 'investing.com', 'bloomberg.com',
-      'isbank.com.tr', 'garanti.com.tr', 'garantibbva.com.tr', 'akbank.com',
-      'ziraatbank.com.tr', 'yapikredi.com.tr', 'denizbank.com',
-      'wise.com', 'revolut.com', 'stripe.com',
-    ],
-    keywords: [
-      'bank', 'banka', 'finans', 'finance', 'crypto', 'kripto', 'bitcoin',
-      'borsa', 'stock', 'invest', 'yatırım', 'hesap', 'account', 'ödeme',
-      'payment', 'wallet', 'cüzdan', 'faiz', 'kredi', 'döviz',
-    ],
-    pathHints: ['/wallet/', '/account/', '/trade/', '/markets/'],
-  },
-  {
-    id: 'productivity',
-    name: 'Üretkenlik & Araçlar',
-    icon: '🛠️',
-    domains: [
-      'notion.so', 'trello.com', 'asana.com', 'monday.com', 'clickup.com',
-      'todoist.com', 'evernote.com', 'slack.com', 'zoom.us', 'meet.google.com',
-      'calendar.google.com', 'drive.google.com', 'docs.google.com',
-      'sheets.google.com', 'dropbox.com', 'onedrive.live.com',
-      'airtable.com', 'miro.com', 'obsidian.md',
-    ],
-    keywords: [
-      'notion', 'trello', 'task', 'görev', 'todo', 'yapılacak', 'note', 'not',
-      'calendar', 'takvim', 'meeting', 'toplantı', 'productivity', 'üretkenlik',
-      'organize', 'workspace', 'proje yönetimi', 'drive', 'cloud', 'depolama',
-    ],
-    pathHints: ['/board/', '/doc/', '/spreadsheets/', '/document/'],
-  },
-  {
-    id: 'ai',
-    name: 'Yapay Zeka & Araçlar',
-    icon: '🤖',
-    domains: [
-      'openai.com', 'chatgpt.com', 'claude.ai', 'anthropic.com',
-      'gemini.google.com', 'bard.google.com', 'huggingface.co',
-      'midjourney.com', 'stability.ai', 'perplexity.ai', 'runwayml.com',
-      'replicate.com', 'kaggle.com', 'tensorflow.org', 'pytorch.org',
-    ],
-    keywords: [
-      'ai', 'yapay zeka', 'chatgpt', 'gpt', 'claude', 'gemini', 'llm',
-      'machine learning', 'makine öğrenmesi', 'deep learning', 'neural',
-      'model', 'prompt', 'huggingface', 'dataset', 'veri seti',
-    ],
-    pathHints: ['/models/', '/chat/', '/datasets/'],
-  },
-  {
-    id: 'music',
-    name: 'Müzik & Podcast',
-    icon: '🎵',
-    domains: [
-      'spotify.com', 'soundcloud.com', 'music.apple.com', 'music.youtube.com',
-      'deezer.com', 'bandcamp.com', 'last.fm', 'genius.com', 'shazam.com',
-      'fizy.com', 'podbean.com',
-    ],
-    keywords: [
-      'music', 'müzik', 'song', 'şarkı', 'album', 'playlist', 'çalma listesi',
-      'podcast', 'spotify', 'soundcloud', 'audio', 'ses', 'radio', 'radyo',
-    ],
-    pathHints: ['/track/', '/album/', '/playlist/', '/artist/'],
-  },
-  {
-    id: 'gaming',
-    name: 'Oyun',
-    icon: '🎮',
-    domains: [
-      'steampowered.com', 'store.steampowered.com', 'epicgames.com',
-      'gog.com', 'itch.io', 'ign.com', 'gamespot.com', 'polygon.com',
-      'roblox.com', 'minecraft.net', 'ea.com', 'ubisoft.com',
-      'playstation.com', 'xbox.com', 'nintendo.com',
-    ],
-    keywords: [
-      'game', 'oyun', 'gaming', 'steam', 'playstation', 'xbox', 'nintendo',
-      'gamer', 'multiplayer', 'rpg', 'fps', 'konsol', 'console',
-    ],
-    pathHints: ['/app/', '/games/', '/game/'],
-  },
-  {
-    id: 'travel',
-    name: 'Seyahat & Ulaşım',
-    icon: '✈️',
-    domains: [
-      'booking.com', 'airbnb.com', 'tripadvisor.com', 'expedia.com',
-      'hotels.com', 'skyscanner.net', 'kayak.com', 'turkishairlines.com',
-      'pegasus.com', 'enuygun.com', 'obilet.com', 'maps.google.com',
-      'goo.gl', 'agoda.com',
-    ],
-    keywords: [
-      'travel', 'seyahat', 'hotel', 'otel', 'flight', 'uçak', 'bilet',
-      'ticket', 'tatil', 'holiday', 'vacation', 'tur', 'rezervasyon',
-      'booking', 'harita', 'map', 'gezi',
-    ],
-    pathHints: ['/hotel/', '/flights/', '/rooms/', '/maps/'],
-  },
-  {
-    id: 'health',
-    name: 'Sağlık & Yaşam',
-    icon: '🩺',
-    domains: [
-      'webmd.com', 'mayoclinic.org', 'healthline.com', 'who.int',
-      'nih.gov', 'medlineplus.gov', 'saglik.gov.tr', 'eczaneler.gen.tr',
-      'myfitnesspal.com', 'fitbit.com',
-    ],
-    keywords: [
-      'health', 'sağlık', 'doctor', 'doktor', 'hastane', 'hospital',
-      'medicine', 'ilaç', 'fitness', 'diyet', 'diet', 'egzersiz', 'workout',
-      'beslenme', 'nutrition', 'wellness', 'psikoloji',
-    ],
-    pathHints: ['/health/', '/conditions/'],
-  },
-];
-
-const UNCATEGORIZED = { id: 'uncategorized', name: 'Sınıflandırılmamış', icon: '📁' };
+/* ============================================================
+ *  Ortak yardımcılar
+ * ============================================================ */
 
 /**
- * Bir URL'den domain'i (www. olmadan) çıkarır.
+ * İsim normalizasyonu — Türkçe İ/ı/ş/ğ/ç/ö/ü ve aksan sorunlarına dayanıklı.
+ * JS'te "İ".toLowerCase() birleşik noktalı bir karakter (i̇) üretir; bu da
+ * "Diğer Yer İmleri" gibi isimlerin eşleşmemesine yol açar. NFKD ile ayrıştırıp
+ * birleşik işaretleri ve Türkçe'ye özgü harfleri ASCII karşılığına indiriyoruz.
  */
+function normalizeName(s) {
+  return (s || '')
+    .toLowerCase()
+    .replace(/ı/g, 'i')
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '') // birleşik aksan/nokta işaretlerini kaldır
+    .replace(/ş/g, 's').replace(/ğ/g, 'g').replace(/ç/g, 'c')
+    .replace(/ö/g, 'o').replace(/ü/g, 'u')
+    .trim();
+}
+
+// Tarayıcıların otomatik oluşturduğu üst kapsayıcılar — gerçek klasör değildir.
+// (normalize edilmiş ASCII biçimleriyle saklanır)
+const BAR_NAMES = new Set([
+  'diger yer imleri', 'other bookmarks',
+  'siralanmamis yer imleri', 'unsorted bookmarks',
+  'yer imleri cubugu', 'bookmarks bar', 'bookmarks toolbar',
+  'favorites bar', 'bookmarks menu', 'yer imleri menusu', 'speed dials',
+  'mobile bookmarks', 'imported', 'ice aktarilan', 'unsynchronized pinboard',
+]);
+
+const UNCATEGORIZED = { id: '__uncategorized__', name: 'Sınıflandırılmamış', icon: '📥' };
+
 function extractDomain(url) {
   try {
-    const u = new URL(url);
-    return u.hostname.replace(/^www\./, '').toLowerCase();
+    return new URL(url).hostname.replace(/^www\./, '').toLowerCase();
   } catch (e) {
     return '';
   }
@@ -274,106 +57,395 @@ function extractDomain(url) {
 function extractPath(url) {
   try {
     const u = new URL(url);
-    return (u.pathname + u.search).toLowerCase();
+    return (u.pathname + ' ' + u.search).toLowerCase();
   } catch (e) {
     return '';
   }
 }
 
 /**
- * Tek bir bookmark için uyan tüm kategorileri (skorlarıyla) döndürür.
- * Bir bookmark birden fazla kategoriye ait olabilir.
- *
- * @returns {Array<{id, name, icon, score}>} skora göre azalan sıralı
+ * Bir klasör yolundan (bar isimleri ayıklanmış) yaprak/gerçek klasör adını verir.
+ * "Diğer Yer İmleri / Oyuncular / Alexis Fawx" -> "Alexis Fawx"
+ * Sadece bar ismi içeriyorsa -> '' (dosyalanmamış).
  */
+function leafFolder(pathString) {
+  if (!pathString) return '';
+  const parts = pathString
+    .split('/')
+    .map((s) => s.trim())
+    .filter((s) => s && !BAR_NAMES.has(normalizeName(s)));
+  return parts.length ? parts[parts.length - 1] : '';
+}
+
+/** Bir yer iminin ait olduğu tüm gerçek klasörleri (çoklu) döndürür. */
+function bookmarkFolders(bm) {
+  const paths = bm.originalFolders && bm.originalFolders.length
+    ? bm.originalFolders
+    : (bm.originalFolder ? [bm.originalFolder] : []);
+  const set = new Set();
+  for (const p of paths) {
+    const leaf = leafFolder(p);
+    if (leaf) set.add(leaf);
+  }
+  return Array.from(set);
+}
+
+// Tokenizasyon: harf/rakam dışını böler, çok kısa/çok genel kelimeleri atar.
+const STOPWORDS = new Set([
+  'the', 'and', 'for', 'with', 'her', 'his', 'you', 'your', 'porn', 'scene',
+  'scenes', 'video', 'videos', 'watch', 'free', 'featuring', 'feat', 'only',
+  'from', 'data18', 'com', 'www', 'net', 'org', 'xxx', 'hd', 'full', 'new',
+  'best', 'top', 'rated', 'part', 'vol', 'http', 'https', 'html', 'php',
+  'index', 'page', 've', 'ile', 'bir', 'the', 'girl', 'girls', 'wife',
+]);
+
+function tokenize(text) {
+  const out = [];
+  const raw = (text || '').toLowerCase().split(/[^\p{L}\p{N}]+/u);
+  for (const t of raw) {
+    if (t.length < 3) continue;
+    if (STOPWORDS.has(t)) continue;
+    if (/^\d+$/.test(t)) continue; // saf sayı (scene id vs.)
+    out.push(t);
+  }
+  return out;
+}
+
+/* ============================================================
+ *  A) ÖĞRENEN MOTOR
+ * ============================================================ */
+
+/**
+ * Klasörlenmiş yer imlerinden bir çıkarım modeli eğitir.
+ */
+function trainModel(filedBookmarks) {
+  const domainToFolders = new Map(); // domain -> Map(folder->count)
+  const domainTotals = new Map();    // domain -> toplam
+  const tokenToFolders = new Map();  // token -> Map(folder->count)
+  const tokenTotals = new Map();     // token -> toplam
+  const folderCounts = new Map();    // folder -> yer imi sayısı
+
+  const bump = (map, key, folder) => {
+    let inner = map.get(key);
+    if (!inner) { inner = new Map(); map.set(key, inner); }
+    inner.set(folder, (inner.get(folder) || 0) + 1);
+  };
+
+  for (const bm of filedBookmarks) {
+    const folders = bookmarkFolders(bm);
+    if (!folders.length) continue;
+    const domain = extractDomain(bm.url);
+    const tokens = new Set(tokenize((bm.title || '') + ' ' + extractPath(bm.url)));
+
+    for (const folder of folders) {
+      folderCounts.set(folder, (folderCounts.get(folder) || 0) + 1);
+
+      if (domain) {
+        bump(domainToFolders, domain, folder);
+        domainTotals.set(domain, (domainTotals.get(domain) || 0) + 1);
+      }
+      for (const tok of tokens) {
+        bump(tokenToFolders, tok, folder);
+        tokenTotals.set(tok, (tokenTotals.get(tok) || 0) + 1);
+      }
+    }
+
+    // Klasör adının kendisi güçlü bir kelime sinyalidir (ör. oyuncu adı).
+    for (const folder of folders) {
+      for (const tok of tokenize(folder)) {
+        bump(tokenToFolders, tok, folder);
+        tokenTotals.set(tok, (tokenTotals.get(tok) || 0) + 3); // adı ekstra ağırlıklı
+      }
+    }
+  }
+
+  return {
+    domainToFolders, domainTotals, tokenToFolders, tokenTotals,
+    folderCounts, filedCount: filedBookmarks.length,
+  };
+}
+
+/**
+ * Dosyalanmamış bir yer imi için en olası klasörleri (skorlarıyla) tahmin eder.
+ */
+function predictFolders(bm, model, opts = {}) {
+  const minScore = opts.minScore ?? 2.0;
+  const maxCategories = opts.maxCategories ?? 2;
+
+  const domain = extractDomain(bm.url);
+  const hay = ((bm.title || '') + ' ' + extractPath(bm.url)).toLowerCase();
+  const scores = new Map();
+  const add = (folder, s) => scores.set(folder, (scores.get(folder) || 0) + s);
+
+  // 1) Domain sinyali — YALNIZCA domain tek bir klasöre yeterince özgüyse.
+  //    Aggregatör siteler (porneec, fpo…) yüzlerce klasöre dağıldığından
+  //    saflıkları düşük olur ve gürültü yapmaları engellenir.
+  const dmap = model.domainToFolders.get(domain);
+  if (dmap) {
+    const tot = model.domainTotals.get(domain) || 1;
+    for (const [folder, c] of dmap) {
+      const purity = c / tot;
+      if (purity >= 0.2) add(folder, 5 * purity); // maks ~5, site-özel klasörler
+    }
+  }
+
+  // 2) Başlık/URL kelimeleri — öğrenilen kelime→klasör ilişkisi (asıl sinyal).
+  for (const tok of new Set(tokenize(hay))) {
+    const tmap = model.tokenToFolders.get(tok);
+    if (!tmap) continue;
+    const tot = model.tokenTotals.get(tok) || 1;
+    if (tot > model.filedCount * 0.15) continue; // çok yaygın kelimeyi atla
+    for (const [folder, c] of tmap) add(folder, 2.5 * (c / tot));
+  }
+
+  // 3) Klasör adının tamamı başlıkta geçiyorsa çok güçlü bonus.
+  //    (ör. "River Lynn", "Public Agent" — oyuncu/seri adı doğrudan başlıkta)
+  const hayNorm = normalizeName(hay);
+  for (const folder of scores.keys()) {
+    const fn = normalizeName(folder);
+    if (fn.length >= 4 && (fn.includes(' ') || fn.length >= 6) && hayNorm.includes(fn)) {
+      add(folder, 10);
+    }
+  }
+
+  const ranked = Array.from(scores.entries())
+    .map(([folder, score]) => ({ folder, score }))
+    .filter((x) => x.score >= minScore)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, maxCategories);
+
+  // En iyi aday çok baskınsa (net kazanan), zayıf ikinciyi ele — çöp eş-atamayı önle.
+  if (ranked.length === 2 && ranked[1].score < ranked[0].score * 0.5) ranked.pop();
+
+  return ranked;
+}
+
+/* ============================================================
+ *  B) KURAL MOTORU (yedek) — konu bazlı
+ * ============================================================ */
+
+const CATEGORY_RULES = [
+  {
+    id: 'adult', name: 'Yetişkin (18+)', icon: '🔞',
+    domains: [
+      'data18.com', 'pornhub.com', 'pornhub.org', 'xvideos.com', 'xhamster.com',
+      'xhamster.desi', 'xnxx.com', 'redtube.com', 'youporn.com', 'spankbang.com',
+      'eporner.com', 'porntrex.com', 'tnaflix.com', 'erome.com', 'faphouse.com',
+      'brazzers.com', 'naughtyamerica.com', 'blacked.com', 'blackedraw.com',
+      'tushy.com', 'vixen.com', 'private.com', 'teamskeet.com', 'mylf.com',
+      'puretaboo.com', 'fakehub.com', 'publicagent.com', 'letsdoeit.com',
+      'porn-xp.com', 'porneec.com', 'fpo.xxx', 'noodlemagazine.com', 'thotflix.com',
+      'influencersgonewild.com', 'internetchicks.com', 'erothots1.com', 'onlyfans.com',
+    ],
+    keywords: ['porn', 'xxx', 'nude', 'nsfw', 'ifşa', 'ifsa', 'onlyfans', 'escort'],
+    pathHints: ['/scenes/', '/scene/', '/porn/'],
+  },
+  {
+    id: 'development', name: 'Yazılım & Geliştirme', icon: '💻',
+    domains: ['github.com', 'gitlab.com', 'stackoverflow.com', 'npmjs.com', 'pypi.org',
+      'developer.mozilla.org', 'codepen.io', 'dev.to', 'vercel.com', 'python.org',
+      'nodejs.org', 'readthedocs.io', 'raw.githubusercontent.com'],
+    keywords: ['github', 'api', 'sdk', 'javascript', 'python', 'typescript', 'react',
+      'programming', 'developer', 'framework', 'yazılım', 'kodlama'],
+    pathHints: ['/repos/', '/pull/', '/issues/', '/blob/', '/docs/'],
+  },
+  {
+    id: 'video', name: 'Video & Eğlence', icon: '🎬',
+    domains: ['youtube.com', 'youtu.be', 'vimeo.com', 'netflix.com', 'twitch.tv',
+      'dailymotion.com', 'blutv.com', 'exxen.com'],
+    keywords: ['youtube', 'video', 'film', 'movie', 'dizi', 'trailer', 'izle', 'stream'],
+    pathHints: ['/watch', '/embed/', '/video/'],
+  },
+  {
+    id: 'social', name: 'Sosyal Medya', icon: '💬',
+    domains: ['facebook.com', 'twitter.com', 'x.com', 'instagram.com', 'linkedin.com',
+      'reddit.com', 'tiktok.com', 'pinterest.com', 'discord.com', 't.me', 'quora.com',
+      'eksisozluk.com'],
+    keywords: ['facebook', 'instagram', 'reddit', 'tiktok', 'sosyal', 'social', 'discord'],
+    pathHints: ['/r/', '/u/', '/profile/'],
+  },
+  {
+    id: 'news', name: 'Haber & Güncel', icon: '📰',
+    domains: ['bbc.com', 'cnn.com', 'nytimes.com', 'reuters.com', 'medium.com',
+      'hurriyet.com.tr', 'sozcu.com.tr', 'ntv.com.tr', 'cnnturk.com', 'trthaber.com',
+      'techcrunch.com', 'theverge.com', 'wired.com'],
+    keywords: ['haber', 'news', 'gündem', 'makale', 'blog', 'gazete'],
+    pathHints: ['/news/', '/haber/', '/article/'],
+  },
+  {
+    id: 'shopping', name: 'Alışveriş', icon: '🛒',
+    domains: ['amazon.com', 'amazon.com.tr', 'trendyol.com', 'hepsiburada.com', 'n11.com',
+      'sahibinden.com', 'aliexpress.com', 'ebay.com', 'teknosa.com', 'vatanbilgisayar.com',
+      'ciceksepeti.com'],
+    keywords: ['shop', 'store', 'satın al', 'alışveriş', 'sepet', 'ürün', 'fiyat', 'indirim'],
+    pathHints: ['/product/', '/dp/', '/urun/', '/p-'],
+  },
+  {
+    id: 'education', name: 'Eğitim & Öğrenme', icon: '🎓',
+    domains: ['coursera.org', 'udemy.com', 'khanacademy.org', 'wikipedia.org', 'w3schools.com',
+      'freecodecamp.org', 'geeksforgeeks.org', 'edx.org', 'arxiv.org'],
+    keywords: ['course', 'kurs', 'tutorial', 'öğren', 'learn', 'eğitim', 'ders', 'wikipedia'],
+    pathHints: ['/course/', '/wiki/', '/learn/'],
+  },
+  {
+    id: 'ai', name: 'Yapay Zeka', icon: '🤖',
+    domains: ['openai.com', 'chatgpt.com', 'claude.ai', 'anthropic.com', 'gemini.google.com',
+      'huggingface.co', 'midjourney.com', 'perplexity.ai', 'kaggle.com'],
+    keywords: ['yapay zeka', 'chatgpt', 'claude', 'gemini', 'llm', 'machine learning', 'prompt'],
+    pathHints: ['/models/', '/chat/'],
+  },
+  {
+    id: 'music', name: 'Müzik & Podcast', icon: '🎵',
+    domains: ['spotify.com', 'soundcloud.com', 'music.apple.com', 'music.youtube.com', 'genius.com'],
+    keywords: ['music', 'müzik', 'şarkı', 'album', 'playlist', 'podcast', 'spotify'],
+    pathHints: ['/track/', '/album/', '/playlist/'],
+  },
+  {
+    id: 'gaming', name: 'Oyun', icon: '🎮',
+    domains: ['steampowered.com', 'store.steampowered.com', 'epicgames.com', 'ign.com',
+      'roblox.com', 'playstation.com', 'xbox.com', 'nintendo.com'],
+    keywords: ['game', 'oyun', 'gaming', 'steam', 'playstation', 'xbox'],
+    pathHints: ['/app/', '/games/'],
+  },
+  {
+    id: 'productivity', name: 'Üretkenlik & Araçlar', icon: '🛠️',
+    domains: ['notion.so', 'trello.com', 'asana.com', 'slack.com', 'drive.google.com',
+      'docs.google.com', 'dropbox.com', 'calendar.google.com'],
+    keywords: ['notion', 'trello', 'task', 'görev', 'todo', 'calendar', 'takvim', 'drive'],
+    pathHints: ['/board/', '/doc/', '/document/'],
+  },
+  {
+    id: 'finance', name: 'Finans & Bankacılık', icon: '💰',
+    domains: ['paypal.com', 'binance.com', 'coinbase.com', 'tradingview.com', 'investing.com',
+      'isbank.com.tr', 'garantibbva.com.tr', 'akbank.com', 'wise.com'],
+    keywords: ['bank', 'banka', 'finans', 'crypto', 'kripto', 'bitcoin', 'borsa', 'yatırım'],
+    pathHints: ['/wallet/', '/trade/', '/markets/'],
+  },
+  {
+    id: 'travel', name: 'Seyahat', icon: '✈️',
+    domains: ['booking.com', 'airbnb.com', 'tripadvisor.com', 'skyscanner.net',
+      'turkishairlines.com', 'pegasus.com', 'enuygun.com', 'maps.google.com'],
+    keywords: ['travel', 'seyahat', 'hotel', 'otel', 'uçak', 'bilet', 'tatil', 'booking', 'harita'],
+    pathHints: ['/hotel/', '/flights/', '/maps/'],
+  },
+];
+
 function categorizeBookmark(bookmark) {
   const domain = extractDomain(bookmark.url);
   const path = extractPath(bookmark.url);
-  const title = (bookmark.title || '').toLowerCase();
-  const haystack = (title + ' ' + domain + ' ' + path).toLowerCase();
-
+  const haystack = ((bookmark.title || '') + ' ' + domain + ' ' + path).toLowerCase();
   const matches = [];
 
   for (const rule of CATEGORY_RULES) {
     let score = 0;
-    const reasons = [];
-
-    // Domain eşleşmesi en güçlü sinyal
     for (const d of rule.domains) {
-      if (domain === d || domain.endsWith('.' + d) || domain === d.replace(/^www\./, '')) {
-        score += 10;
-        reasons.push('domain: ' + d);
-        break;
-      }
+      if (domain === d || domain.endsWith('.' + d)) { score += 10; break; }
     }
-
-    // Yol ipuçları
     for (const p of rule.pathHints || []) {
-      if (path.includes(p)) {
-        score += 4;
-        reasons.push('yol: ' + p);
-        break;
-      }
+      if (path.includes(p)) { score += 4; break; }
     }
-
-    // Anahtar kelimeler (başlık + domain + yol)
     for (const kw of rule.keywords) {
-      if (haystack.includes(kw)) {
-        score += 2;
-        reasons.push('kelime: ' + kw.trim());
-      }
+      if (haystack.includes(kw)) score += 2;
     }
-
-    if (score > 0) {
-      matches.push({ id: rule.id, name: rule.name, icon: rule.icon, score, reasons });
-    }
+    if (score > 0) matches.push({ id: rule.id, name: rule.name, icon: rule.icon, score });
   }
-
-  // Skora göre sırala
   matches.sort((a, b) => b.score - a.score);
   return matches;
 }
 
+/* ============================================================
+ *  Orkestrasyon: organize()
+ * ============================================================ */
+
 /**
- * Bir bookmark listesini sınıflandırır ve her bookmark'a categories dizisi ekler.
+ * Yer imlerini düzenler. Otomatik olarak uygun motoru seçer:
+ *   - mode 'learn': mevcut klasörleri koru + dosyasızları öğrenerek yerleştir
+ *   - mode 'rules': tümünü konu bazlı yeniden sınıflandır
+ *   - mode 'auto' (varsayılan): yeterli klasör yapısı varsa 'learn', yoksa 'rules'
  *
- * @param {Array} bookmarks
- * @param {Object} options
- *   - minScore: bir kategoriye dahil olmak için gereken minimum skor (varsayılan 2)
- *   - maxCategories: bir bookmark en fazla kaç kategoriye atansın (varsayılan 3, çoklu üyelik)
- * @returns {{bookmarks, categories}} categories: kullanılan kategorilerin id->meta haritası
+ * @returns {{bookmarks, categories: Map, mode, stats}}
  */
-function categorizeAll(bookmarks, options = {}) {
-  const minScore = options.minScore ?? 2;
-  const maxCategories = options.maxCategories ?? 3;
-
+function organize(bookmarks, options = {}) {
+  const minScore = options.minScore ?? 1.2;
+  const maxCategories = options.maxCategories ?? 2;
   const usedCategories = new Map();
+  const useCat = (id, name, icon) => {
+    if (!usedCategories.has(id)) usedCategories.set(id, { id, name, icon });
+  };
 
+  // Dosyalanmış / dosyalanmamış ayrımı
+  const filed = [];
+  const unfiled = [];
   for (const bm of bookmarks) {
-    const matches = categorizeBookmark(bm).filter((m) => m.score >= minScore);
-    const selected = matches.slice(0, maxCategories);
+    if (bookmarkFolders(bm).length) filed.push(bm);
+    else unfiled.push(bm);
+  }
+  const distinctFolders = new Set();
+  filed.forEach((b) => bookmarkFolders(b).forEach((f) => distinctFolders.add(f)));
 
-    if (selected.length === 0) {
-      bm.categories = [UNCATEGORIZED.id];
-      usedCategories.set(UNCATEGORIZED.id, UNCATEGORIZED);
-    } else {
-      bm.categories = selected.map((m) => m.id);
-      bm.categoryReasons = {};
-      for (const m of selected) {
-        usedCategories.set(m.id, { id: m.id, name: m.name, icon: m.icon });
-        bm.categoryReasons[m.id] = m.reasons;
+  let mode = options.mode || 'auto';
+  if (mode === 'auto') {
+    mode = filed.length >= 10 && distinctFolders.size >= 3 ? 'learn' : 'rules';
+  }
+
+  if (mode === 'rules') {
+    for (const bm of bookmarks) {
+      const matches = categorizeBookmark(bm)
+        .filter((m) => m.score >= 2)
+        .slice(0, Math.max(1, maxCategories + 1));
+      if (matches.length === 0) {
+        bm.categories = [UNCATEGORIZED.id];
+        useCat(UNCATEGORIZED.id, UNCATEGORIZED.name, UNCATEGORIZED.icon);
+      } else {
+        bm.categories = matches.map((m) => m.id);
+        matches.forEach((m) => useCat(m.id, m.name, m.icon));
       }
+    }
+    return { bookmarks, categories: usedCategories, mode, stats: { predicted: 0, preserved: 0 } };
+  }
+
+  // ---- LEARN modu ----
+  // 1) Dosyalanmışları koru (çoklu üyelikle)
+  for (const bm of filed) {
+    const folders = bookmarkFolders(bm);
+    bm.categories = folders;
+    folders.forEach((f) => useCat(f, f, '📁'));
+  }
+
+  // 2) Modeli eğit ve dosyasızları tahmin et
+  const model = trainModel(filed);
+  let predicted = 0;
+  for (const bm of unfiled) {
+    const ranked = predictFolders(bm, model, { minScore, maxCategories });
+    if (ranked.length === 0) {
+      bm.categories = [UNCATEGORIZED.id];
+      bm.predicted = false;
+      useCat(UNCATEGORIZED.id, UNCATEGORIZED.name, UNCATEGORIZED.icon);
+    } else {
+      bm.categories = ranked.map((r) => r.folder);
+      bm.predicted = true; // otomatik yerleştirildi işareti
+      ranked.forEach((r) => useCat(r.folder, r.folder, '📁'));
+      predicted += 1;
     }
   }
 
-  return { bookmarks, categories: usedCategories };
+  return {
+    bookmarks,
+    categories: usedCategories,
+    mode,
+    stats: { predicted, preserved: filed.length, unfiledTotal: unfiled.length },
+  };
 }
 
-// Global erişim (modül yükleyici kullanmıyoruz, saf tarayıcı)
 window.Categorizer = {
   CATEGORY_RULES,
   UNCATEGORIZED,
+  BAR_NAMES,
   extractDomain,
+  leafFolder,
+  bookmarkFolders,
   categorizeBookmark,
-  categorizeAll,
+  trainModel,
+  predictFolders,
+  organize,
 };

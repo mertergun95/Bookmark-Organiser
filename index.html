@@ -49,13 +49,21 @@
       <div class="toolbar">
         <div id="stats" class="stats"></div>
         <div class="toolbar-actions">
-          <div class="opt-group" title="Bir klasöre atanmak için gereken en düşük eşleşme skoru">
+          <div class="opt-group" title="Klasörleme yöntemi">
+            <label>Yöntem</label>
+            <select id="modeSelect">
+              <option value="auto">Otomatik</option>
+              <option value="learn">Klasörleri koru + öğren</option>
+              <option value="rules">Konu bazlı (genel kurallar)</option>
+            </select>
+          </div>
+          <div class="opt-group" title="Bir klasöre atanmak için gereken en düşük skor">
             <label>Eşik</label>
-            <input type="number" id="minScore" value="2" min="1" max="20" step="1">
+            <input type="number" id="minScore" value="2" min="0.5" max="20" step="0.5">
           </div>
           <div class="opt-group" title="Bir yer imi en fazla kaç klasöre atansın (çoklu üyelik)">
-            <label>Maks. klasör</label>
-            <input type="number" id="maxCategories" value="3" min="1" max="6" step="1">
+            <label>Maks.</label>
+            <input type="number" id="maxCategories" value="2" min="1" max="6" step="1">
           </div>
           <button id="reclassifyBtn" class="btn btn-ghost" title="Ayarlarla yeniden sınıflandır">🔄 Yeniden</button>
           <button id="exportHtmlBtn" class="btn btn-primary">⬇ HTML</button>
@@ -68,6 +76,7 @@
         <!-- Kenar çubuğu: klasörler -->
         <aside class="sidebar">
           <h3 class="sidebar-title">Klasörler</h3>
+          <input type="search" id="folderSearch" class="folder-search" placeholder="🔍 Klasör ara…">
           <ul id="categoryList" class="category-list"></ul>
         </aside>
 
@@ -75,13 +84,23 @@
         <div class="content">
           <div class="content-head">
             <input type="search" id="searchInput" placeholder="🔍 Başlık veya URL ara…">
+            <label class="favicon-toggle" title="Büyük koleksiyonlarda kapatmak performansı artırır">
+              <input type="checkbox" id="faviconToggle" checked> Favicon
+            </label>
             <span id="resultCount" class="result-count"></span>
           </div>
           <div id="bookmarkGrid" class="bookmark-grid"></div>
+          <div id="pager" class="pager"></div>
         </div>
       </div>
     </section>
   </main>
+
+  <datalist id="folderOptions"></datalist>
+
+  <div id="loading" class="loading">
+    <div class="loading-box"><div class="spinner"></div><span id="loadingMsg">Yükleniyor…</span></div>
+  </div>
 
   <div id="toast" class="toast"></div>
 

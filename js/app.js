@@ -1,44 +1,66 @@
 /**
  * app.js
  * Uygulama durumu ve arayüz mantığı.
+ * Büyük koleksiyonlar (on binlerce yer imi) için sayfalama ve olay delegasyonu kullanır.
  */
 
 const state = {
-  bookmarks: [],            // tüm normalize edilmiş bookmark'lar
-  categories: new Map(),    // id -> {id, name, icon}
-  activeCategory: 'all',    // seçili klasör/filtre
+  bookmarks: [],
+  categories: new Map(),   // id -> {id, name, icon}
+  activeCategory: 'all',
   search: '',
+  folderFilter: '',        // kenar çubuğu klasör araması
+  mode: 'auto',            // auto | learn | rules
+  page: 0,
+  pageSize: 120,
+  showFavicons: true,
   duplicatesRemoved: 0,
+  stats: {},
 };
+
+const $ = (s) => document.querySelector(s);
 
 // ---------- Yardımcılar ----------
 
-const $ = (sel) => document.querySelector(sel);
-const $$ = (sel) => Array.from(document.querySelectorAll(sel));
-
-function allCategoryMeta() {
-  // Kullanımdaki kategorileri, bilinen kural sırasına göre döndür
-  const known = window.Categorizer.CATEGORY_RULES;
-  const order = new Map(known.map((r, i) => [r.id, i]));
+function categoriesSorted() {
   const arr = Array.from(state.categories.values());
+  const uncatId = window.Categorizer.UNCATEGORIZED.id;
   arr.sort((a, b) => {
-    if (a.id === window.Categorizer.UNCATEGORIZED.id) return 1;
-    if (b.id === window.Categorizer.UNCATEGORIZED.id) return -1;
-    return (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999);
+    if (a.id === uncatId) return 1;
+    if (b.id === uncatId) return -1;
+    return countInCategory(b.id) - countInCategory(a.id);
   });
   return arr;
 }
 
+// Kategori başına sayım (önbellekli — her render'da yeniden hesaplamayı önler)
+let _countCache = null;
+function rebuildCounts() {
+  _countCache = new Map();
+  for (const bm of state.bookmarks) {
+    for (const c of bm.categories || []) {
+      _countCache.set(c, (_countCache.get(c) || 0) + 1);
+    }
+  }
+}
 function countInCategory(catId) {
   if (catId === 'all') return state.bookmarks.length;
-  return state.bookmarks.filter((b) => (b.categories || []).includes(catId)).length;
+  if (!_countCache) rebuildCounts();
+  return _countCache.get(catId) || 0;
 }
 
 function faviconUrl(url) {
-  const domain = window.Categorizer.extractDomain(url);
-  if (!domain) return '';
-  // Google'ın favicon servisi (tek dış istek, isteğe bağlı görsel)
-  return `https://www.google.com/s2/favicons?domain=${domain}&sz=32`;
+  const d = window.Categorizer.extractDomain(url);
+  return d ? `https://www.google.com/s2/favicons?domain=${d}&sz=32` : '';
+}
+
+function escapeText(str) {
+  const div = document.createElement('div');
+  div.textContent = str == null ? '' : String(str);
+  return div.innerHTML;
+}
+function escapeAttr(str) {
+  return escapeText(str).replace(/"/g, '&quot;');
 }
 
 // ---------- Dosya yükleme ----------
@@ -47,6 +69,9 @@ async function handleFiles(fileList) {
   const files = Array.from(fileList);
   if (files.length === 0) return;
 
+  showLoading('Dosyalar okunuyor…');
+  await nextFrame();
+
   let collected = [];
   for (const file of files) {
     try {
@@ -54,48 +79,72 @@ async function handleFiles(fileList) {
       const parsed = window.Parser.parseFile(content, file.name);
       collected = collected.concat(parsed);
     } catch (err) {
+      hideLoading();
       showToast(`"${file.name}" okunamadı: ${err.message}`, 'error');
     }
   }
-
   if (collected.length === 0) {
+    hideLoading();
     showToast('Dosyalarda geçerli bir yer imi bulunamadı.', 'error');
     return;
   }
 
-  // Yinelenenleri temizle
+  showLoading('Yinelenenler birleştiriliyor…');
+  await nextFrame();
   const dedup = window.Parser.deduplicate(collected);
   state.duplicatesRemoved = dedup.duplicatesRemoved;
 
-  processBookmarks(dedup.unique);
+  await runOrganize(dedup.unique);
 }
 
-function processBookmarks(bookmarks) {
-  const minScore = parseInt($('#minScore').value, 10) || 2;
-  const maxCategories = parseInt($('#maxCategories').value, 10) || 3;
+async function runOrganize(bookmarks) {
+  showLoading('Sınıflandırılıyor… (büyük koleksiyonlarda birkaç saniye sürebilir)');
+  await nextFrame();
 
-  const result = window.Categorizer.categorizeAll(bookmarks, { minScore, maxCategories });
+  const minScore = parseFloat($('#minScore').value) || 2;
+  const maxCategories = parseInt($('#maxCategories').value, 10) || 2;
+  const result = window.Categorizer.organize(bookmarks, {
+    mode: state.mode, minScore, maxCategories,
+  });
+
   state.bookmarks = result.bookmarks;
   state.categories = result.categories;
+  state.stats = result.stats || {};
+  state.actualMode = result.mode;
   state.activeCategory = 'all';
   state.search = '';
+  state.folderFilter = '';
+  state.page = 0;
+  _countCache = null;
 
+  buildFolderDatalist();
+  hideLoading();
   $('#uploadSection').classList.add('has-data');
   $('#workspace').classList.remove('hidden');
   render();
-  showToast(`${bookmarks.length} yer imi ${state.categories.size} klasöre ayrıldı.`, 'success');
+
+  if (result.mode === 'learn') {
+    showToast(
+      `${result.stats.preserved.toLocaleString('tr')} yer imi mevcut klasörlerinde korundu, ` +
+      `${result.stats.predicted.toLocaleString('tr')} dosyasız yer imi otomatik yerleştirildi.`,
+      'success'
+    );
+  } else {
+    showToast(`${bookmarks.length.toLocaleString('tr')} yer imi ${state.categories.size} klasöre ayrıldı.`, 'success');
+  }
 }
 
-// Kategorizasyon ayarları değişince yeniden sınıflandır
-function reclassify() {
+async function reclassify() {
   if (state.bookmarks.length === 0) return;
-  // Mevcut manuel düzenlemeleri koru: sadece otomatik yeniden çalıştır isteniyorsa
-  processBookmarks(state.bookmarks);
+  state.mode = $('#modeSelect').value;
+  // Eski otomatik atamaları temizle (elle korunanlar organize içinde yeniden kurulur)
+  await runOrganize(state.bookmarks);
 }
 
 // ---------- Render ----------
 
 function render() {
+  rebuildCounts();
   renderStats();
   renderSidebar();
   renderBookmarks();
@@ -103,164 +152,151 @@ function render() {
 
 function renderStats() {
   const total = state.bookmarks.length;
-  const folders = allCategoryMeta().length;
-  const uncat = countInCategory(window.Categorizer.UNCATEGORIZED.id);
-  // çoklu üyelik: en az 2 kategoriye ait bookmark sayısı
+  const folders = state.categories.size;
   const multi = state.bookmarks.filter((b) => (b.categories || []).length > 1).length;
+  const s = state.stats || {};
+  const modeLabel = state.actualMode === 'learn' ? '🧠 Öğrenen' : '📑 Kural';
 
-  $('#stats').innerHTML = `
-    <div class="stat"><span class="stat-num">${total}</span><span class="stat-label">Yer imi</span></div>
-    <div class="stat"><span class="stat-num">${folders}</span><span class="stat-label">Klasör</span></div>
-    <div class="stat"><span class="stat-num">${multi}</span><span class="stat-label">Çoklu klasör</span></div>
-    <div class="stat"><span class="stat-num">${state.duplicatesRemoved}</span><span class="stat-label">Yinelenen temizlendi</span></div>
-    <div class="stat"><span class="stat-num">${uncat}</span><span class="stat-label">Sınıflandırılmamış</span></div>
-  `;
+  let html = `
+    <div class="stat"><span class="stat-num">${total.toLocaleString('tr')}</span><span class="stat-label">Yer imi</span></div>
+    <div class="stat"><span class="stat-num">${folders.toLocaleString('tr')}</span><span class="stat-label">Klasör</span></div>
+    <div class="stat"><span class="stat-num">${multi.toLocaleString('tr')}</span><span class="stat-label">Çoklu klasör</span></div>`;
+  if (state.actualMode === 'learn') {
+    html += `
+    <div class="stat"><span class="stat-num">${(s.predicted || 0).toLocaleString('tr')}</span><span class="stat-label">Otomatik yerleşti</span></div>`;
+  }
+  html += `
+    <div class="stat"><span class="stat-num">${state.duplicatesRemoved.toLocaleString('tr')}</span><span class="stat-label">Yinelenen birleşti</span></div>
+    <div class="stat"><span class="stat-badge">${modeLabel}</span></div>`;
+  $('#stats').innerHTML = html;
 }
 
 function renderSidebar() {
   const list = $('#categoryList');
-  const cats = allCategoryMeta();
+  const filter = state.folderFilter.trim().toLowerCase();
+  let cats = categoriesSorted();
+  if (filter) cats = cats.filter((c) => c.name.toLowerCase().includes(filter));
 
-  let html = '';
-  html += `<li class="cat-item ${state.activeCategory === 'all' ? 'active' : ''}" data-cat="all">
-    <span class="cat-icon">📚</span>
-    <span class="cat-name">Tümü</span>
-    <span class="cat-count">${countInCategory('all')}</span>
-  </li>`;
+  const CAP = 500; // aşırı uzun listede DOM'u sınırla
+  const capped = cats.slice(0, CAP);
 
-  for (const cat of cats) {
+  let html = `<li class="cat-item ${state.activeCategory === 'all' ? 'active' : ''}" data-cat="all">
+    <span class="cat-icon">📚</span><span class="cat-name">Tümü</span>
+    <span class="cat-count">${countInCategory('all').toLocaleString('tr')}</span></li>`;
+
+  for (const cat of capped) {
     const active = state.activeCategory === cat.id ? 'active' : '';
-    html += `<li class="cat-item ${active}" data-cat="${cat.id}">
+    html += `<li class="cat-item ${active}" data-cat="${escapeAttr(cat.id)}">
       <span class="cat-icon">${cat.icon || '📁'}</span>
-      <span class="cat-name">${escapeHTMLText(cat.name)}</span>
-      <span class="cat-count">${countInCategory(cat.id)}</span>
-    </li>`;
+      <span class="cat-name" title="${escapeAttr(cat.name)}">${escapeText(cat.name)}</span>
+      <span class="cat-count">${countInCategory(cat.id).toLocaleString('tr')}</span></li>`;
+  }
+  if (cats.length > CAP) {
+    html += `<li class="cat-more">…${(cats.length - CAP).toLocaleString('tr')} klasör daha (aramayla daraltın)</li>`;
   }
   list.innerHTML = html;
-
-  $$('.cat-item').forEach((el) => {
-    el.addEventListener('click', () => {
-      state.activeCategory = el.dataset.cat;
-      render();
-    });
-  });
 }
 
-function renderBookmarks() {
-  const container = $('#bookmarkGrid');
+function currentItems() {
   const search = state.search.trim().toLowerCase();
-
   let items = state.bookmarks;
   if (state.activeCategory !== 'all') {
     items = items.filter((b) => (b.categories || []).includes(state.activeCategory));
   }
   if (search) {
     items = items.filter(
-      (b) =>
-        (b.title || '').toLowerCase().includes(search) ||
-        (b.url || '').toLowerCase().includes(search)
+      (b) => (b.title || '').toLowerCase().includes(search) ||
+             (b.url || '').toLowerCase().includes(search)
     );
   }
+  return items;
+}
 
-  $('#resultCount').textContent = `${items.length} yer imi`;
+function renderBookmarks() {
+  const container = $('#bookmarkGrid');
+  const items = currentItems();
+  const total = items.length;
+  const pages = Math.max(1, Math.ceil(total / state.pageSize));
+  if (state.page >= pages) state.page = 0;
+  const start = state.page * state.pageSize;
+  const slice = items.slice(start, start + state.pageSize);
 
-  if (items.length === 0) {
+  $('#resultCount').textContent = total === 0 ? '0 yer imi'
+    : `${total.toLocaleString('tr')} yer imi · ${(start + 1).toLocaleString('tr')}–${Math.min(start + state.pageSize, total).toLocaleString('tr')} arası`;
+
+  if (total === 0) {
     container.innerHTML = '<div class="empty">Bu görünümde yer imi yok.</div>';
+    renderPager(0, 1);
     return;
   }
 
-  const catMeta = new Map(allCategoryMeta().map((c) => [c.id, c]));
+  const uncatId = window.Categorizer.UNCATEGORIZED.id;
+  container.innerHTML = slice.map((bm) => {
+    const domain = window.Categorizer.extractDomain(bm.url);
+    const chips = (bm.categories || []).map((cid) => {
+      const meta = state.categories.get(cid);
+      const name = meta ? meta.name : cid;
+      const icon = meta ? (meta.icon || '') : '';
+      return `<span class="chip" data-cat="${escapeAttr(cid)}" title="Bu klasörden çıkar">${icon} ${escapeText(name)} <span class="chip-x">×</span></span>`;
+    }).join('');
 
-  container.innerHTML = items
-    .map((bm) => {
-      const domain = window.Categorizer.extractDomain(bm.url);
-      const chips = (bm.categories || [])
-        .map((cid) => {
-          const meta = catMeta.get(cid) || state.categories.get(cid);
-          if (!meta) return '';
-          return `<span class="chip" data-cat="${cid}" data-bm="${bm.id}" title="Bu klasörden çıkar">
-            ${meta.icon || ''} ${escapeHTMLText(meta.name)} <span class="chip-x">×</span>
-          </span>`;
-        })
-        .join('');
+    const predicted = bm.predicted && !(bm.categories || []).includes(uncatId)
+      ? '<span class="badge-pred" title="Otomatik yerleştirildi (tahmini)">⚡ tahmini</span>' : '';
+    const fav = state.showFavicons
+      ? `<img class="bm-favicon" src="${faviconUrl(bm.url)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`
+      : '<span class="bm-favicon bm-favicon-dot"></span>';
 
-      return `<div class="bookmark-card" data-bm="${bm.id}">
-        <div class="bm-head">
-          <img class="bm-favicon" src="${faviconUrl(bm.url)}" alt="" loading="lazy"
-               onerror="this.style.display='none'">
-          <a class="bm-title" href="${escapeHTMLAttr(bm.url)}" target="_blank" rel="noopener noreferrer">
-            ${escapeHTMLText(bm.title)}
-          </a>
-        </div>
-        <div class="bm-url">${escapeHTMLText(domain)}</div>
-        <div class="bm-chips">${chips}</div>
-        <div class="bm-actions">
-          <select class="add-cat" data-bm="${bm.id}">
-            <option value="">+ Klasöre ekle…</option>
-            ${window.Categorizer.CATEGORY_RULES.map(
-              (r) => `<option value="${r.id}">${r.icon} ${escapeHTMLText(r.name)}</option>`
-            ).join('')}
-          </select>
-          <button class="btn-del" data-bm="${bm.id}" title="Yer imini sil">🗑️</button>
-        </div>
-      </div>`;
-    })
-    .join('');
+    return `<div class="bookmark-card" data-bm="${escapeAttr(bm.id)}">
+      <div class="bm-head">${fav}
+        <a class="bm-title" href="${escapeAttr(bm.url)}" target="_blank" rel="noopener noreferrer">${escapeText(bm.title)}</a>
+      </div>
+      <div class="bm-url">${escapeText(domain)}${predicted}</div>
+      <div class="bm-chips">${chips}</div>
+      <div class="bm-actions">
+        <input class="add-cat" list="folderOptions" placeholder="+ Klasöre ekle…" data-bm="${escapeAttr(bm.id)}">
+        <button class="btn-del" data-bm="${escapeAttr(bm.id)}" title="Yer imini sil">🗑️</button>
+      </div>
+    </div>`;
+  }).join('');
 
-  bindBookmarkEvents();
+  renderPager(state.page, pages);
 }
 
-function bindBookmarkEvents() {
-  // chip'e tıkla -> kategoriden çıkar
-  $$('.chip').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      removeCategory(chip.dataset.bm, chip.dataset.cat);
-    });
-  });
+function renderPager(page, pages) {
+  const pager = $('#pager');
+  if (pages <= 1) { pager.innerHTML = ''; return; }
+  pager.innerHTML = `
+    <button class="btn btn-ghost" data-pg="first" ${page === 0 ? 'disabled' : ''}>« İlk</button>
+    <button class="btn btn-ghost" data-pg="prev" ${page === 0 ? 'disabled' : ''}>‹ Önceki</button>
+    <span class="pager-info">Sayfa ${(page + 1).toLocaleString('tr')} / ${pages.toLocaleString('tr')}</span>
+    <button class="btn btn-ghost" data-pg="next" ${page >= pages - 1 ? 'disabled' : ''}>Sonraki ›</button>
+    <button class="btn btn-ghost" data-pg="last" ${page >= pages - 1 ? 'disabled' : ''}>Son »</button>`;
+}
 
-  // klasöre ekle
-  $$('.add-cat').forEach((sel) => {
-    sel.addEventListener('change', () => {
-      if (sel.value) {
-        addCategory(sel.dataset.bm, sel.value);
-        sel.value = '';
-      }
-    });
-  });
-
-  // sil
-  $$('.btn-del').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      deleteBookmark(btn.dataset.bm);
-    });
-  });
+function buildFolderDatalist() {
+  const dl = $('#folderOptions');
+  dl.innerHTML = categoriesSorted()
+    .map((c) => `<option value="${escapeAttr(c.name)}">`).join('');
 }
 
 // ---------- Manuel düzenleme ----------
 
-function findBookmark(id) {
-  return state.bookmarks.find((b) => b.id === id);
-}
+function findBookmark(id) { return state.bookmarks.find((b) => b.id === id); }
 
-function ensureCategoryUsed(catId) {
-  if (state.categories.has(catId)) return;
-  const rule = window.Categorizer.CATEGORY_RULES.find((r) => r.id === catId);
-  if (rule) {
-    state.categories.set(catId, { id: rule.id, name: rule.name, icon: rule.icon });
-  }
-}
-
-function addCategory(bmId, catId) {
+function addCategoryByName(bmId, name) {
   const bm = findBookmark(bmId);
-  if (!bm) return;
-  bm.categories = bm.categories || [];
-  // "sınıflandırılmamış"tan çıkar, gerçek kategori eklenince
-  bm.categories = bm.categories.filter((c) => c !== window.Categorizer.UNCATEGORIZED.id);
-  if (!bm.categories.includes(catId)) {
-    bm.categories.push(catId);
-    ensureCategoryUsed(catId);
+  if (!bm || !name.trim()) return;
+  const folder = name.trim();
+  bm.categories = (bm.categories || []).filter((c) => c !== window.Categorizer.UNCATEGORIZED.id);
+  if (!bm.categories.includes(folder)) bm.categories.push(folder);
+  bm.predicted = false; // elle onaylandı
+  if (!state.categories.has(folder)) {
+    // rule kategorisi mi yoksa yeni klasör mü?
+    const rule = window.Categorizer.CATEGORY_RULES.find((r) => r.id === folder || r.name === folder);
+    state.categories.set(folder, rule ? { id: folder, name: rule.name, icon: rule.icon } : { id: folder, name: folder, icon: '📁' });
+    buildFolderDatalist();
   }
-  cleanupCategories();
+  _countCache = null;
   render();
 }
 
@@ -268,25 +304,26 @@ function removeCategory(bmId, catId) {
   const bm = findBookmark(bmId);
   if (!bm) return;
   bm.categories = (bm.categories || []).filter((c) => c !== catId);
-  // hiç kategorisi kalmadıysa sınıflandırılmamışa koy
   if (bm.categories.length === 0) {
     bm.categories = [window.Categorizer.UNCATEGORIZED.id];
     state.categories.set(window.Categorizer.UNCATEGORIZED.id, window.Categorizer.UNCATEGORIZED);
   }
   cleanupCategories();
+  _countCache = null;
   render();
 }
 
 function deleteBookmark(bmId) {
   state.bookmarks = state.bookmarks.filter((b) => b.id !== bmId);
   cleanupCategories();
+  _countCache = null;
   render();
 }
 
-// Boş kalan kategorileri kenar çubuğundan kaldır
 function cleanupCategories() {
+  rebuildCounts();
   for (const id of Array.from(state.categories.keys())) {
-    if (countInCategory(id) === 0) {
+    if ((_countCache.get(id) || 0) === 0) {
       state.categories.delete(id);
       if (state.activeCategory === id) state.activeCategory = 'all';
     }
@@ -298,18 +335,21 @@ function cleanupCategories() {
 function exportHTML() {
   if (state.bookmarks.length === 0) return;
   const html = window.Exporter.toNetscapeHTML(state.bookmarks, state.categories);
-  window.Exporter.downloadFile(html, 'organized-bookmarks.html', 'text/html;charset=utf-8');
-  showToast('HTML olarak dışa aktarıldı. Tarayıcınıza import edebilirsiniz.', 'success');
+  window.Exporter.downloadFile(html, 'duzenlenmis-yer-imleri.html', 'text/html;charset=utf-8');
+  showToast('HTML olarak indirildi. Tarayıcınıza içe aktarabilirsiniz.', 'success');
 }
-
 function exportJSON() {
   if (state.bookmarks.length === 0) return;
   const json = window.Exporter.toJSON(state.bookmarks, state.categories);
-  window.Exporter.downloadFile(json, 'organized-bookmarks.json', 'application/json');
-  showToast('JSON olarak dışa aktarıldı (çoklu üyelik korunur).', 'success');
+  window.Exporter.downloadFile(json, 'duzenlenmis-yer-imleri.json', 'application/json');
+  showToast('JSON olarak indirildi (çoklu üyelik korunur).', 'success');
 }
 
-// ---------- Toast bildirimi ----------
+// ---------- Yükleniyor & Toast ----------
+
+function nextFrame() { return new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); }
+function showLoading(msg) { const el = $('#loading'); $('#loadingMsg').textContent = msg; el.classList.add('show'); }
+function hideLoading() { $('#loading').classList.remove('show'); }
 
 let toastTimer = null;
 function showToast(msg, type = 'info') {
@@ -317,23 +357,10 @@ function showToast(msg, type = 'info') {
   el.textContent = msg;
   el.className = `toast show ${type}`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    el.className = 'toast';
-  }, 3500);
+  toastTimer = setTimeout(() => { el.className = 'toast'; }, 4500);
 }
 
-// ---------- HTML kaçış ----------
-
-function escapeHTMLText(str) {
-  const div = document.createElement('div');
-  div.textContent = str == null ? '' : String(str);
-  return div.innerHTML;
-}
-function escapeHTMLAttr(str) {
-  return escapeHTMLText(str).replace(/"/g, '&quot;');
-}
-
-// ---------- Olay bağlama (init) ----------
+// ---------- Init & olay delegasyonu ----------
 
 function init() {
   const dropZone = $('#dropZone');
@@ -342,48 +369,74 @@ function init() {
   $('#browseBtn').addEventListener('click', () => fileInput.click());
   fileInput.addEventListener('change', (e) => handleFiles(e.target.files));
 
-  ['dragenter', 'dragover'].forEach((evt) =>
-    dropZone.addEventListener(evt, (e) => {
-      e.preventDefault();
-      dropZone.classList.add('dragover');
-    })
-  );
-  ['dragleave', 'drop'].forEach((evt) =>
-    dropZone.addEventListener(evt, (e) => {
-      e.preventDefault();
-      dropZone.classList.remove('dragover');
-    })
-  );
+  ['dragenter', 'dragover'].forEach((evt) => dropZone.addEventListener(evt, (e) => {
+    e.preventDefault(); dropZone.classList.add('dragover');
+  }));
+  ['dragleave', 'drop'].forEach((evt) => dropZone.addEventListener(evt, (e) => {
+    e.preventDefault(); dropZone.classList.remove('dragover');
+  }));
   dropZone.addEventListener('drop', (e) => {
     if (e.dataTransfer && e.dataTransfer.files) handleFiles(e.dataTransfer.files);
   });
 
-  $('#searchInput').addEventListener('input', (e) => {
-    state.search = e.target.value;
-    renderBookmarks();
-  });
+  $('#searchInput').addEventListener('input', (e) => { state.search = e.target.value; state.page = 0; renderBookmarks(); });
+  $('#folderSearch').addEventListener('input', (e) => { state.folderFilter = e.target.value; renderSidebar(); });
 
   $('#exportHtmlBtn').addEventListener('click', exportHTML);
   $('#exportJsonBtn').addEventListener('click', exportJSON);
   $('#reclassifyBtn').addEventListener('click', reclassify);
+  $('#faviconToggle').addEventListener('change', (e) => { state.showFavicons = e.target.checked; renderBookmarks(); });
   $('#newFileBtn').addEventListener('click', () => {
     if (confirm('Yeni dosya yüklemek mevcut düzenlemeyi silecek. Devam edilsin mi?')) {
-      state.bookmarks = [];
-      state.categories = new Map();
+      state.bookmarks = []; state.categories = new Map(); _countCache = null;
       $('#workspace').classList.add('hidden');
       $('#uploadSection').classList.remove('has-data');
       fileInput.value = '';
     }
   });
-
-  // Demo verisi
   $('#demoBtn').addEventListener('click', loadDemo);
+
+  // Kenar çubuğu tıklama (delegasyon)
+  $('#categoryList').addEventListener('click', (e) => {
+    const li = e.target.closest('.cat-item');
+    if (!li) return;
+    state.activeCategory = li.dataset.cat;
+    state.page = 0;
+    render();
+  });
+
+  // Kart alanı tıklama (delegasyon): chip çıkar / sil
+  $('#bookmarkGrid').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (chip) { const card = chip.closest('.bookmark-card'); removeCategory(card.dataset.bm, chip.dataset.cat); return; }
+    const del = e.target.closest('.btn-del');
+    if (del) { deleteBookmark(del.dataset.bm); return; }
+  });
+  // Klasöre ekle (delegasyon, change)
+  $('#bookmarkGrid').addEventListener('change', (e) => {
+    if (e.target.classList.contains('add-cat')) {
+      addCategoryByName(e.target.dataset.bm, e.target.value);
+      e.target.value = '';
+    }
+  });
+
+  // Sayfalama (delegasyon)
+  $('#pager').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-pg]');
+    if (!btn) return;
+    const items = currentItems();
+    const pages = Math.max(1, Math.ceil(items.length / state.pageSize));
+    const map = { first: 0, prev: state.page - 1, next: state.page + 1, last: pages - 1 };
+    state.page = Math.min(pages - 1, Math.max(0, map[btn.dataset.pg]));
+    renderBookmarks();
+    $('#bookmarkGrid').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
 }
 
 function loadDemo() {
   const demo = [
-    { title: 'React – A JavaScript library for building UIs', url: 'https://react.dev/learn' },
-    { title: 'freeCodeCamp Python Course on YouTube', url: 'https://www.youtube.com/watch?v=rfscVS0vtbw' },
+    { title: 'React – A JavaScript library', url: 'https://react.dev/learn', originalFolder: '' },
+    { title: 'freeCodeCamp Python Course - YouTube', url: 'https://www.youtube.com/watch?v=rfscVS0vtbw' },
     { title: 'GitHub - facebook/react', url: 'https://github.com/facebook/react' },
     { title: 'Trendyol - Kablosuz Kulaklık', url: 'https://www.trendyol.com/kulaklik-p-12345' },
     { title: 'ChatGPT', url: 'https://chatgpt.com/' },
@@ -395,13 +448,15 @@ function loadDemo() {
     { title: 'Booking.com Istanbul Hotels', url: 'https://www.booking.com/city/tr/istanbul.html' },
     { title: 'Hugging Face Models', url: 'https://huggingface.co/models' },
     { title: 'Notion - Proje planı', url: 'https://www.notion.so/Project-Plan-abc' },
-    { title: 'Stack Overflow - How to center a div', url: 'https://stackoverflow.com/questions/114543' },
+    { title: 'Stack Overflow - center a div', url: 'https://stackoverflow.com/questions/114543' },
     { title: 'Binance - BTC/USDT', url: 'https://www.binance.com/en/trade/BTC_USDT' },
   ];
   const parsed = window.Parser.parseJSON(JSON.stringify(demo));
   const dedup = window.Parser.deduplicate(parsed);
   state.duplicatesRemoved = dedup.duplicatesRemoved;
-  processBookmarks(dedup.unique);
+  state.mode = 'rules'; // demo düz veri → kural motoru
+  $('#modeSelect').value = 'rules';
+  runOrganize(dedup.unique);
 }
 
 document.addEventListener('DOMContentLoaded', init);

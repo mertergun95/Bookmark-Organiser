@@ -10,17 +10,27 @@ sunucuya gönderilmez.**
 - 📥 **Dosya yükleme** — Sürükle-bırak veya dosya seç
   - Netscape Bookmark HTML formatı (Chrome, Firefox, Edge, Safari, Brave, Opera export'u)
   - JSON (`{ bookmarks: [...] }` veya düz `[{title, url}]` dizisi)
-- 🧠 **Otomatik sınıflandırma** — Kural tabanlı motor; domain, URL yolu ve link
-  başlığındaki anahtar kelimeleri kullanır (15+ hazır kategori: Yazılım, Video,
-  Sosyal Medya, Haber, Alışveriş, Eğitim, Tasarım, Finans, Üretkenlik, Yapay
-  Zeka, Müzik, Oyun, Seyahat, Sağlık…)
-- 🗂️ **Çoklu üyelik** — Bir yer imi **birden fazla klasöre** ait olabilir.
-  Örneğin bir YouTube eğitim videosu hem *Video* hem *Eğitim* klasöründe olur.
-- ✏️ **Manuel düzenleme** — Yer imini başka klasöre ekleme, klasörden çıkarma, silme
-- 🔍 **Arama & filtreleme** — Başlık/URL'de anlık arama, klasöre göre filtreleme
-- 🧹 **Yinelenen temizleme** — Aynı URL'e sahip tekrarları otomatik kaldırır
+- 🧠 **İki sınıflandırma yöntemi** (araç çubuğundan seçilir, varsayılan *Otomatik*):
+  - **Klasörleri koru + öğren** — Dosyanızda zaten klasörlenmiş yer imleri varsa
+    bunlar **olduğu gibi korunur** (emek verdiğiniz yapı bozulmaz). Sistem bu
+    klasörlerden bir model öğrenir (domain→klasör, başlık kelimesi→klasör) ve
+    **dosyalanmamış (kök) yer imlerini** öğrendiği klasörlere otomatik yerleştirir.
+    Otomatik yerleşenler `⚡ tahmini` rozetiyle işaretlenir.
+  - **Konu bazlı (genel kurallar)** — Klasörsüz/düz bir dışa aktarma için; domain,
+    URL yolu ve başlık anahtar kelimeleriyle konu kategorilerine ayırır (Yazılım,
+    Video, Sosyal Medya, Haber, Alışveriş, Eğitim, Yapay Zeka, Oyun, Finans,
+    Seyahat, Yetişkin/18+…).
+- 🗂️ **Çoklu üyelik** — Bir yer imi **birden fazla klasöre** ait olabilir. Aynı URL
+  dosyanızda birden fazla klasörde geçiyorsa, birleştirilirken bu üyeliklerin
+  hepsi korunur.
+- ✏️ **Manuel düzenleme** — Klasöre ekleme (yeni klasör de oluşturabilir), klasörden
+  çıkarma, silme
+- 🔍 **Arama & filtreleme** — Başlık/URL'de anlık arama; kenar çubuğunda klasör arama
+- ⚡ **Büyük koleksiyon desteği** — On binlerce yer imi için sayfalama, klasör arama
+  ve favicon kapatma seçeneği (test: 33.000 link / 1.479 klasör sorunsuz)
+- 🧹 **Yinelenen birleştirme** — Aynı URL tekrarlarını birleştirir (klasörlerini koruyarak)
 - ⬇️ **Dışa aktarma**
-  - **HTML** — Tarayıcınıza tekrar import edilebilir standart format (her kategori bir klasör)
+  - **HTML** — Tarayıcınıza tekrar import edilebilir standart format (her klasör ayrı)
   - **JSON** — Çoklu üyeliği koruyan tam veri
 
 ## Kullanım
@@ -47,12 +57,28 @@ sezgisel motorla yapılır. Sonuçları elle her zaman düzeltebilirsiniz.
 ```
 index.html            # Arayüz
 css/styles.css        # Stiller
-js/parser.js          # Dosya okuma (HTML / JSON)
-js/categorizer.js     # Sınıflandırma kuralları ve motoru
+js/parser.js          # Dosya okuma (yığın tabanlı Netscape HTML / JSON) + yinelenen birleştirme
+js/categorizer.js     # İki motor: öğrenen (klasörlerden) + kural tabanlı
 js/exporter.js        # HTML / JSON dışa aktarma
-js/app.js             # Durum yönetimi ve arayüz mantığı
+js/app.js             # Durum yönetimi, sayfalama ve arayüz mantığı
 sample-bookmarks.html # Deneme için örnek Netscape dosyası
 ```
+
+## Nasıl çalışır (öğrenen mod)
+
+1. **Ayrıştırma** — Netscape HTML yığın tabanlı taranır; her yer iminin klasör
+   yolu korunur. Aynı URL birden fazla klasördeyse üyelikler birleştirilir.
+2. **Ayrım** — Yer imleri "klasörlenmiş" ve "dosyasız" olarak ayrılır. Tarayıcının
+   varsayılan kutuları ("Diğer Yer İmleri", "Sıralanmamış Yer İmleri" vb.) gerçek
+   klasör sayılmaz (Türkçe İ/ı normalizasyonu ile).
+3. **Eğitim** — Klasörlenmiş yer imlerinden `domain → klasör` ve `başlık kelimesi →
+   klasör` frekans modeli çıkarılır. Klasör adının kendisi (ör. bir kişi/marka adı)
+   güçlü bir sinyal olarak modele eklenir.
+4. **Tahmin** — Dosyasız her yer imi için klasörler skorlanır:
+   domain yalnızca tek bir klasöre yeterince **özgüyse** (agregatör siteler elenir),
+   başlık/URL'deki öğrenilmiş kelimeler, ve klasör adının başlıkta **birebir geçmesi**
+   güçlü bonus alır. Eşiği geçen en iyi 1–2 klasöre atanır (çoklu üyelik), hiçbiri
+   geçmezse *Sınıflandırılmamış*'ta kalır.
 
 ## Yeni kategori eklemek
 

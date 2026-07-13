@@ -18,61 +18,58 @@ function nextId() {
   return 'bm_' + Date.now().toString(36) + '_' + _idCounter;
 }
 
+// HTML varlıklarını çözmek için tek seferlik yardımcı (tarayıcıda güvenilir).
+const _entityDecoder = typeof document !== 'undefined' ? document.createElement('textarea') : null;
+function decodeEntities(s) {
+  if (_entityDecoder) { _entityDecoder.innerHTML = s; return _entityDecoder.value; }
+  // Node/yedek: yaygın varlıklar
+  return (s || '')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#x2F;/gi, '/');
+}
+function stripTags(s) { return (s || '').replace(/<[^>]*>/g, ''); }
+
 /**
  * Netscape formatındaki HTML'i parse eder.
- * DOMParser kullanır; iç içe <DL><DT> yapısını gezerek orijinal klasör
- * yolunu da (originalFolder) korur.
+ *
+ * DOMParser, Netscape'in standart dışı (kapatılmamış <DT>/<DL>) yapısını
+ * güvenilmez biçimde yeniden düzenlediğinden, belgeyi doküman sırasına göre
+ * tarayan bir YIĞIN (stack) tabanlı ayrıştırıcı kullanırız. Bu sayede her
+ * <A> etiketinin içinde bulunduğu klasör yolu (originalFolder) doğru korunur.
  */
 function parseNetscapeHTML(htmlString) {
   const bookmarks = [];
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(htmlString, 'text/html');
+  const stack = [];          // klasör yığını (kök <DL> için null)
+  let pendingH3 = null;      // son görülen <H3> adı, bir sonraki <DL>'ye ait
 
-  // Her <A> etiketi bir bookmark'tır. Orijinal klasörü bulmak için
-  // en yakın önceki <H3> zincirini takip ederiz.
-  const anchors = doc.querySelectorAll('a');
+  // <DL açılış | </DL> kapanış | <H3>...</H3> | <A ...href...>...</A>
+  const re = /<dl\b|<\/dl\s*>|<h3\b[^>]*>([\s\S]*?)<\/h3>|<a\b([^>]*?)href="([^"]*)"([^>]*)>([\s\S]*?)<\/a>/gi;
+  let m;
+  while ((m = re.exec(htmlString)) !== null) {
+    const token = m[0].slice(0, 4).toLowerCase();
 
-  anchors.forEach((a) => {
-    const url = a.getAttribute('href');
-    if (!url || url.startsWith('place:') || url.startsWith('javascript:')) return;
-
-    const title = (a.textContent || '').trim() || url;
-    const addDate = a.getAttribute('add_date') || '';
-    const icon = a.getAttribute('icon') || '';
-
-    bookmarks.push({
-      id: nextId(),
-      title,
-      url,
-      addDate,
-      icon,
-      originalFolder: findOriginalFolder(a),
-    });
-  });
+    if (token === '<dl' && m[0][3] !== '/') {
+      stack.push(pendingH3);
+      pendingH3 = null;
+    } else if (m[0].toLowerCase().startsWith('</dl')) {
+      stack.pop();
+    } else if (m[1] !== undefined) {
+      // <H3> klasör adı
+      pendingH3 = decodeEntities(stripTags(m[1]).trim());
+    } else if (m[3] !== undefined) {
+      // <A> yer imi
+      const url = m[3];
+      if (!url || url.startsWith('place:') || url.startsWith('javascript:')) continue;
+      const attrs = m[2] + ' ' + m[4];
+      const title = decodeEntities(stripTags(m[5]).trim()) || url;
+      const addDate = (attrs.match(/add_date="(\d+)"/i) || [])[1] || '';
+      const icon = (attrs.match(/icon="([^"]*)"/i) || [])[1] || '';
+      const folderPath = stack.filter(Boolean).join(' / ');
+      bookmarks.push({ id: nextId(), title, url, addDate, icon, originalFolder: folderPath });
+    }
+  }
 
   return bookmarks;
-}
-
-/**
- * Bir <A> düğümünün Netscape yapısındaki üst klasör yolunu bulur.
- * Yapı: <DL><DT><H3>Klasör</H3><DL>...<DT><A>...</A>
- */
-function findOriginalFolder(anchor) {
-  const path = [];
-  let node = anchor.closest('dl');
-  while (node) {
-    // <DL>'den bir önceki <DT> içindeki <H3> klasör adıdır
-    const prevDt = node.previousElementSibling;
-    if (prevDt) {
-      const h3 = prevDt.querySelector ? prevDt.querySelector('h3') : null;
-      if (h3 && h3.textContent) {
-        path.unshift(h3.textContent.trim());
-      }
-    }
-    // bir üst <DL>'ye çık
-    node = node.parentElement ? node.parentElement.closest('dl') : null;
-  }
-  return path.join(' / ');
 }
 
 /**
@@ -124,25 +121,34 @@ function parseFile(content, filename = '') {
 }
 
 /**
- * Aynı URL'e sahip yinelenen bookmark'ları temizler (ilkini korur).
+ * Aynı URL'e sahip yinelenen bookmark'ları BİRLEŞTİRİR.
+ * Bir URL birden fazla klasörde geçiyorsa (kullanıcı bilerek koymuş olabilir),
+ * bu klasörlerin hepsini `originalFolders` dizisinde toplar — böylece
+ * kullanıcının kendi dosyasından gelen çoklu üyelik korunur.
+ *
  * @returns {{unique: Array, duplicatesRemoved: number}}
  */
 function deduplicate(bookmarks) {
-  const seen = new Set();
-  const unique = [];
+  const map = new Map();
   let duplicatesRemoved = 0;
 
   for (const bm of bookmarks) {
     const key = (bm.url || '').replace(/\/$/, '').toLowerCase();
-    if (seen.has(key)) {
+    if (map.has(key)) {
       duplicatesRemoved += 1;
+      const existing = map.get(key);
+      if (bm.originalFolder && !existing.originalFolders.includes(bm.originalFolder)) {
+        existing.originalFolders.push(bm.originalFolder);
+      }
+      // daha açıklayıcı bir başlık varsa koru
+      if ((bm.title || '').length > (existing.title || '').length) existing.title = bm.title;
       continue;
     }
-    seen.add(key);
-    unique.push(bm);
+    bm.originalFolders = bm.originalFolder ? [bm.originalFolder] : [];
+    map.set(key, bm);
   }
 
-  return { unique, duplicatesRemoved };
+  return { unique: Array.from(map.values()), duplicatesRemoved };
 }
 
 window.Parser = {
