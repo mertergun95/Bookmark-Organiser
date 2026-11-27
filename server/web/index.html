@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bookmark Organiser — Onay Kokpiti</title>
+<link rel="stylesheet" href="cockpit.css">
+</head>
+<body>
+<header class="hd">
+  <div class="brand"><span class="logo">🔖</span><div><h1>Bookmark Organiser</h1><p class="sub">İçerik-temelli etiketleme · onay kokpiti</p></div></div>
+  <div id="statusLine" class="status-line">yükleniyor…</div>
+</header>
+
+<main>
+  <!-- 1) Dosya + analiz -->
+  <section class="card">
+    <h2>1 · Yer imi dosyası</h2>
+    <div id="dropZone" class="drop">
+      <p>Tarayıcı yer imi <strong>.html</strong> dosyanı buraya sürükle ya da seç</p>
+      <button id="browseBtn" class="btn">Dosya seç</button>
+      <input id="fileInput" type="file" accept=".html,.htm" hidden>
+      <p id="loadInfo" class="muted"></p>
+    </div>
+
+    <h2 style="margin-top:22px">2 · İçerik analizi (çekim)</h2>
+    <p class="muted">Linklerin sayfalarını açıp içerikten oyuncu/stüdyo/kategori çıkarır. Önbelleklidir;
+      durdurup sürdürebilirsin. <strong>data18</strong> gibi siteler için <em>gerçek Chrome profilini</em> ver.</p>
+    <div class="row">
+      <label>Limit <input id="limit" type="number" value="50" min="1" style="width:80px"></label>
+      <label>Domain <input id="domain" type="text" placeholder="(hepsi)" style="width:150px"></label>
+      <label>Klasör <input id="folder" type="text" placeholder="(hepsi)" style="width:150px"></label>
+      <label class="chk"><input id="unfiled" type="checkbox"> yalnız dosyasızlar</label>
+    </div>
+    <div class="row">
+      <label class="grow">Chrome profil yolu (opsiyonel)
+        <input id="profile" type="text" placeholder="ör. /Users/ben/Library/Application Support/Google/Chrome">
+      </label>
+    </div>
+    <div class="row">
+      <button id="analyzeBtn" class="btn btn-primary">Analizi başlat</button>
+      <div id="analyzeProgress" class="progress hidden"><div id="progressBar" class="progress-bar"></div><span id="progressText"></span></div>
+    </div>
+  </section>
+
+  <!-- 2) Plan + onay -->
+  <section class="card">
+    <div class="row between">
+      <h2>3 · Öneri planı ve onay</h2>
+      <div class="row">
+        <span class="axes">Klasör ekseni:</span>
+        <label class="chk"><input type="checkbox" class="axis" value="performer" checked> Oyuncu</label>
+        <label class="chk"><input type="checkbox" class="axis" value="studio" checked> Stüdyo</label>
+        <label class="chk"><input type="checkbox" class="axis" value="category" checked> Kategori</label>
+        <button id="planBtn" class="btn">Planı oluştur</button>
+      </div>
+    </div>
+
+    <div id="planArea" class="hidden">
+      <div id="tiles" class="tiles"></div>
+
+      <h3>Güven kovaları — toplu onay</h3>
+      <p class="muted">Yüksek güvenli eklemeleri tek tıkla onayla; orta/düşük olanları aşağıdan tek tek gözden geçir.</p>
+      <div class="row buckets">
+        <label class="chk"><input type="checkbox" id="bk-high" checked> <b>Yüksek</b> (<span id="n-high">0</span>)</label>
+        <label class="chk"><input type="checkbox" id="bk-medium"> Orta (<span id="n-medium">0</span>)</label>
+        <label class="chk"><input type="checkbox" id="bk-low"> Düşük (<span id="n-low">0</span>)</label>
+      </div>
+
+      <div class="cols">
+        <div class="col">
+          <h3>Klasör adı önerileri (<span id="n-renames">0</span>)</h3>
+          <div id="renames" class="list"></div>
+        </div>
+        <div class="col">
+          <h3>Birleştirme önerileri (<span id="n-merges">0</span>)</h3>
+          <div id="merges" class="list"></div>
+        </div>
+      </div>
+
+      <h3>Yanlış dosyalanmış olabilir (<span id="n-misfiles">0</span>)</h3>
+      <div id="misfiles" class="list"></div>
+
+      <h3>Eklenecek üyelikler — örnek inceleme <span id="addsRange" class="muted"></span></h3>
+      <div id="addsList" class="list"></div>
+      <div id="addsPager" class="pager"></div>
+
+      <div class="apply-bar">
+        <button id="applyBtn" class="btn btn-primary">Uygula ve dışa aktar</button>
+        <div id="applyResult" class="apply-result"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast"></div>
+<script src="cockpit.js"></script>
+</body>
+</html>

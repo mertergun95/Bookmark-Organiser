@@ -32,29 +32,32 @@ function isLikelyPerson(name) {
 
 /**
  * @param {object} extracted generic/site çıkarıcı çıktısı
- * @returns {Array<{type,value}>}
+ * @returns {Array<{type,value,confidence,source}>}
  */
 function toTags(extracted) {
   const tags = [];
   const seen = new Set();
-  const push = (type, value) => {
+  const push = (type, value, confidence, source) => {
     const v = titleCase(cleanName(value));
     if (!v) return;
     const key = type + '::' + v.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
-    tags.push({ type, value: v });
+    tags.push({ type, value: v, confidence, source });
   };
 
+  // Oyuncu güveni kaynağa göre: başlık/JSON-LD = yüksek, DOM = orta
+  const src = extracted.performerSource || 'dom';
+  const perfConf = src === 'title' || src === 'jsonld' ? 0.9 : (src === 'description' ? 0.75 : 0.6);
   for (const p of extracted.performers || []) {
-    if (isLikelyPerson(p)) push('performer', p);
+    if (isLikelyPerson(p)) push('performer', p, perfConf, src);
   }
-  if (extracted.studio) push('studio', extracted.studio);
+  if (extracted.studio) push('studio', extracted.studio, 0.9, 'site');
 
   for (const c of extracted.categories || []) {
     const cc = cleanName(c).toLowerCase();
     if (!cc || CATEGORY_STOP.has(cc) || cc.length < 3 || cc.length > 30 || /\d/.test(cc)) continue;
-    push('category', c);
+    push('category', c, 0.4, 'meta');
   }
   return tags;
 }

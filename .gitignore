@@ -7,3 +7,5 @@ server/proposal.json
 scratch-*.mjs
 duzenlenmis-yer-imleri.*
 organized-bookmarks.*
+server/out/
+server/uploads/

@@ -19,13 +19,15 @@ function extract(html, url) {
   const base = generic.extract(html, url);
   // Önce başlık, sonra açıklamadaki "Featuring/starring"; son çare DOM model linkleri
   let performers = parseFeaturing(base.title);
-  if (!performers.length) performers = parseFeaturing(base.description);
+  let performerSource = performers.length ? 'title' : null;
+  if (!performers.length) { performers = parseFeaturing(base.description); if (performers.length) performerSource = 'description'; }
   // Son çare: DOM'daki cast bağlantıları (gerçek oyuncular başta gelir; sayfadaki
   // sabit "ilgili oyuncular" kutusunu dışarıda bırakmak için ilk 3 ile sınırla).
-  if (!performers.length) performers = (base.performers || []).slice(0, 3);
+  if (!performers.length) { performers = (base.performers || []).slice(0, 3); performerSource = performers.length ? 'dom' : null; }
   return {
     ...base,
     performers: [...new Set(performers)],
+    performerSource,
     studio: 'Public Agent',
     site: 'Public Agent',
   };

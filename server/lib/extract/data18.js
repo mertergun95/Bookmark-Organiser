@@ -28,6 +28,7 @@ function extract(html, url) {
   const nameLinks = generic.harvestLinks(root, /\/name\//i, 12);
   const titlePerformers = parseWith(base.title);
   const performers = [...new Set([...nameLinks, ...titlePerformers])];
+  const performerSource = nameLinks.length ? 'dom' : (titlePerformers.length ? 'title' : null);
 
   // Stüdyo/Site: /company/ veya /site/ bağlantısı
   const studioLinks = generic.harvestLinks(root, /\/(company|studio|site)\//i, 3);
@@ -38,6 +39,7 @@ function extract(html, url) {
 
   return {
     performers,
+    performerSource,
     studio,
     site: 'DATA18',
     categories: [...new Set([...cats, ...base.categories])].slice(0, 15),

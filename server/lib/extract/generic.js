@@ -77,10 +77,12 @@ function extract(html, url) {
   const kwList = kwMeta ? kwMeta.split(',').map((s) => s.trim()).filter(Boolean) : [];
 
   const performers = [...new Set([...ld.performers, ...harvestLinks(root, PERFORMER_HREF)])];
+  const performerSource = ld.performers.length ? 'jsonld' : (performers.length ? 'dom' : null);
   const categories = [...new Set([...ld.categories, ...harvestLinks(root, CATEGORY_HREF), ...kwList])].slice(0, 15);
 
   return {
     performers,
+    performerSource,
     studio: ld.studio || null,
     site,
     categories,
