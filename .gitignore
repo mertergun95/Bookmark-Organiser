@@ -1,5 +1,9 @@
 node_modules/
+server/node_modules/
+server/cache/
+server/proposal.json
 *.log
 .DS_Store
 scratch-*.mjs
+duzenlenmis-yer-imleri.*
 organized-bookmarks.*

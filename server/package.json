@@ -1,0 +1,14 @@
+{
+  "name": "bookmark-organiser-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "description": "Yerel arka uç: yer imi linklerini çekip içerikten anlamlı etiketler çıkarır.",
+  "scripts": {
+    "analyze": "node analyze.js",
+    "serve": "node server.js"
+  },
+  "dependencies": {
+    "node-html-parser": "^6.1.13"
+  }
+}
