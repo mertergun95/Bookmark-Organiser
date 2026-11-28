@@ -9,6 +9,7 @@
     "serve": "node server.js"
   },
   "dependencies": {
-    "node-html-parser": "^6.1.13"
+    "node-html-parser": "^6.1.13",
+    "playwright": "1.65.1"
   }
 }
