@@ -141,7 +141,9 @@ function buildPlan(items, opts = {}) {
   }
   for (const [, group] of byKey) {
     if (group.length > 1) {
-      const to = group.slice().sort((a, b) => folderMembers.get(b).size - folderMembers.get(a).size)[0];
+      // Hedef: düzgün yazımı (büyük harf içeren) tercih et, sonra üye sayısı
+      const score = (f) => (/[A-ZÇĞİÖŞÜ]/.test(f) ? 1e6 : 0) + folderMembers.get(f).size;
+      const to = group.slice().sort((a, b) => score(b) - score(a))[0];
       merges.push({ from: group.filter((g) => g !== to), to, affected: group.reduce((s, g) => s + folderMembers.get(g).size, 0) });
     }
   }

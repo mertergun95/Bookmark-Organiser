@@ -8,7 +8,17 @@
 const CATEGORY_STOP = new Set([
   'porn', 'sex', 'xxx', 'video', 'videos', 'scene', 'free', 'hd', 'full', 'watch', 'tube',
   'milf', 'teen', 'amateur', 'hardcore', 'anal', 'blowjob', // çok genel kategoriler (gürültü)
-  'home', 'all', 'new', 'popular', 'trending', 'more',
+  'home', 'all', 'new', 'popular', 'trending', 'more', 'onlyfans', 'leaked', 'leak',
+  'big dick', 'big tits', 'deepthroat', 'bbc', 'bbe', 'creampie', 'pics', 'photos',
+]);
+
+// Oyuncu/stüdyo SANILAN ama aslında navigasyon/bölüm/site olan kelimeler
+const NAME_STOP = new Set([
+  'actors', 'actor', 'pornstars', 'pornstar', 'models', 'model', 'performers', 'performer',
+  'stars', 'star', 'girls', 'girl', 'home', 'videos', 'video', 'categories', 'category',
+  'tags', 'tag', 'live', 'cams', 'cam', 'more', 'menu', 'login', 'join', 'premium',
+  'onlyfans', 'profile', 'profiles', 'channels', 'channel', 'studios', 'sites', 'network',
+  'fpo', 'xxx', 'porn',
 ]);
 
 function titleCase(s) {
@@ -49,14 +59,24 @@ function toTags(extracted) {
   // Oyuncu güveni kaynağa göre: başlık/JSON-LD = yüksek, DOM = orta
   const src = extracted.performerSource || 'dom';
   const perfConf = src === 'title' || src === 'jsonld' ? 0.9 : (src === 'description' ? 0.75 : 0.6);
+  const siteKey = (extracted.site || '').toLowerCase();
+  const isStop = (v) => {
+    const low = v.toLowerCase();
+    if (NAME_STOP.has(low)) return true;
+    // tek kelimeyse ve o kelime NAME_STOP'ta
+    const words = low.split(/\s+/);
+    return words.length === 1 && NAME_STOP.has(words[0]);
+  };
   for (const p of extracted.performers || []) {
-    if (isLikelyPerson(p)) push('performer', p, perfConf, src);
+    if (!isLikelyPerson(p) || isStop(p)) continue;
+    push('performer', p, perfConf, src);
   }
-  if (extracted.studio) push('studio', extracted.studio, 0.9, 'site');
+  if (extracted.studio && !isStop(extracted.studio)) push('studio', extracted.studio, 0.9, 'site');
 
   for (const c of extracted.categories || []) {
     const cc = cleanName(c).toLowerCase();
-    if (!cc || CATEGORY_STOP.has(cc) || cc.length < 3 || cc.length > 30 || /\d/.test(cc)) continue;
+    if (!cc || CATEGORY_STOP.has(cc) || NAME_STOP.has(cc) || cc.length < 3 || cc.length > 30 || /\d/.test(cc)) continue;
+    if (siteKey && (cc === siteKey || siteKey.includes(cc) || cc.includes(siteKey))) continue; // site adı değil
     push('category', c, 0.4, 'meta');
   }
   return tags;
