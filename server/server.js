@@ -19,6 +19,8 @@ const { Store } = require('./lib/store');
 const pipeline = require('./lib/pipeline');
 const { buildPlan } = require('./lib/proposer');
 const similar = require('./lib/similar');
+const discover = require('./lib/discover');
+const { Fetcher } = require('./lib/fetcher');
 const { applyDecisions } = require('./lib/apply');
 const exporter = require('./lib/exporter');
 
@@ -32,6 +34,12 @@ const store = new Store(config.CACHE_DIR);
 let activeFile = fs.existsSync(config.DEFAULT_FILE) ? config.DEFAULT_FILE : null;
 let analyzeJob = { running: false, done: 0, total: 0, stats: null, error: null };
 let similarCache = null;
+let discoverJob = { running: false, done: 0, total: 0, result: null, error: null };
+const DISCOVERIES_FILE = path.join(OUT_DIR, 'discoveries.json');
+function loadDiscoveries() {
+  try { return JSON.parse(fs.readFileSync(DISCOVERIES_FILE, 'utf8')); } catch (e) { return []; }
+}
+function saveDiscoveries(arr) { fs.writeFileSync(DISCOVERIES_FILE, JSON.stringify(arr, null, 2)); }
 
 function send(res, code, body, headers = {}) {
   const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
@@ -156,14 +164,64 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, plan);
     }
 
+    // Keşif başlat (arka plan)
+    if (req.method === 'POST' && p === '/api/discover/start') {
+      if (discoverJob.running) return send(res, 409, { error: 'Keşif zaten çalışıyor' });
+      const opts = JSON.parse((await readBody(req)) || '{}');
+      const items = itemsForPlan();
+      const seed = items.find((it) => it.id === opts.id);
+      if (!seed) return send(res, 404, { error: 'tohum yer imi bulunamadı' });
+      const existingUrls = new Set(items.map((it) => discover.normUrl(it.url)));
+      discoverJob = { running: true, done: 0, total: 0, result: null, error: null, seed: { title: seed.title, url: seed.url } };
+      (async () => {
+        const fetcher = new Fetcher({ userDataDir: opts.profile });
+        try {
+          await fetcher.launch();
+          const r = await discover.discover(
+            { url: seed.url, title: seed.title, tags: seed.tags },
+            { existingUrls, fetcher, useYandex: opts.useYandex !== false,
+              verifyLimit: opts.verifyLimit || 12,
+              onProgress: (d, n) => { discoverJob.done = d; discoverJob.total = n; } }
+          );
+          discoverJob.result = r;
+        } catch (e) { discoverJob.error = e.message; }
+        finally { await fetcher.close().catch(() => {}); discoverJob.running = false; }
+      })();
+      return send(res, 202, { started: true });
+    }
+    if (req.method === 'GET' && p === '/api/discover/status') {
+      return send(res, 200, discoverJob);
+    }
+    // Keşfedilenleri koleksiyona ekle (export'a dahil edilir)
+    if (req.method === 'POST' && p === '/api/discover/accept') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const existing = loadDiscoveries();
+      const seen = new Set(existing.map((d) => discover.normUrl(d.url)));
+      let added = 0;
+      for (const it of body.items || []) {
+        const k = discover.normUrl(it.url);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        existing.push({ url: it.url, title: it.title || it.url, folders: it.folders || [] });
+        added += 1;
+      }
+      saveDiscoveries(existing);
+      return send(res, 200, { added, total: existing.length });
+    }
+
     // Uygula + dışa aktar
     if (req.method === 'POST' && p === '/api/apply') {
       const { decisions, axes } = JSON.parse((await readBody(req)) || '{}');
       const plan = buildPlan(itemsForPlan(), { axes: axes || ['performer', 'studio', 'category'] });
       const applied = applyDecisions(plan, decisions || {});
-      fs.writeFileSync(path.join(OUT_DIR, 'organized.html'), exporter.toNetscapeHTML(applied.bookmarks));
-      fs.writeFileSync(path.join(OUT_DIR, 'organized.json'), exporter.toJSON(applied.bookmarks));
-      return send(res, 200, { summary: applied.summary, folders: applied.folders.slice(0, 50) });
+      // Kabul edilen keşifleri (yeni linkler) de ekle
+      const disc = loadDiscoveries();
+      const exportBookmarks = applied.bookmarks.concat(
+        disc.map((d) => ({ id: 'disc_' + discover.normUrl(d.url), url: d.url, title: d.title, folders: d.folders || [] }))
+      );
+      fs.writeFileSync(path.join(OUT_DIR, 'organized.html'), exporter.toNetscapeHTML(exportBookmarks));
+      fs.writeFileSync(path.join(OUT_DIR, 'organized.json'), exporter.toJSON(exportBookmarks));
+      return send(res, 200, { summary: { ...applied.summary, discoveries: disc.length }, folders: applied.folders.slice(0, 50) });
     }
 
     if (req.method === 'GET' && p === '/download/html') {

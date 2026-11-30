@@ -192,13 +192,15 @@ $('#applyBtn').onclick = async () => {
 
 refreshStatus();
 
-/* ---- Benzerler (yerel) ---- */
+/* ---- Benzerler (yerel) + Keşif (internet) ---- */
+let simTarget = null;
 async function showSimilar(id) {
   const m = $('#simModal'); const body = $('#simBody');
   m.classList.add('show');
   body.innerHTML = '<p class="muted">Benzerler aranıyor…</p>';
   const d = await api('/api/similar?id=' + encodeURIComponent(id));
   if (d.error) { body.innerHTML = `<p class="muted">${esc(d.error)}</p>`; return; }
+  simTarget = d.target;
   const tgTags = (d.target.tags || []).map((t) => `<span class="chip ${t.type === 'performer' ? 'perf' : t.type}">${esc(t.value)}</span>`).join(' ');
   const rows = d.results.length ? d.results.map((r) => {
     const sh = r.shared.map((t) => `<span class="chip ${t.type === 'performer' ? 'perf' : t.type}">${esc(t.value)}</span>`).join(' ');
@@ -209,7 +211,61 @@ async function showSimilar(id) {
   }).join('') : '<p class="muted">Koleksiyonunda benzer bulunamadı (daha çok link analiz edilince artar).</p>';
   body.innerHTML = `<div class="sim-target"><div class="t">${esc(d.target.title || d.target.url)}</div><div>${tgTags}</div></div>
     <h4>Koleksiyonundaki benzerler (${d.results.length})</h4>${rows}
-    <p class="muted" style="margin-top:12px">İnternetten yeni içerik keşfi (data18/publicagent + genel arama) sonraki adımda eklenecek.</p>`;
+    <div class="disc-head">
+      <h4>İnternetten yeni içerik keşfi</h4>
+      <label class="chk"><input type="checkbox" id="discYandex"> Yandex de kullan</label>
+      <button id="discBtn" class="btn btn-primary btn-mini">🌐 Keşfet</button>
+    </div>
+    <div id="discBody"></div>`;
+  $('#discBtn').onclick = () => startDiscover(id);
+}
+async function startDiscover(id) {
+  const useYandex = $('#discYandex').checked;
+  const r = await api('/api/discover/start', { method: 'POST', body: JSON.stringify({ id, useYandex, profile: $('#profile').value.trim() || undefined }) });
+  if (r.error) return toast(r.error, 'err');
+  $('#discBody').innerHTML = '<p class="muted">Aranıyor ve doğrulanıyor… (biraz sürebilir)</p>';
+  pollDiscover();
+}
+async function pollDiscover() {
+  const s = await api('/api/discover/status');
+  if (s.running) {
+    $('#discBody').innerHTML = `<p class="muted">Doğrulanıyor ${tr(s.done)}/${tr(s.total)}…</p>`;
+    return setTimeout(pollDiscover, 900);
+  }
+  if (s.error) { $('#discBody').innerHTML = `<p class="muted">Keşif hatası: ${esc(s.error)}</p>`; return; }
+  renderDiscover(s.result);
+}
+function renderDiscover(r) {
+  if (!r) { $('#discBody').innerHTML = '<p class="muted">Sonuç yok.</p>'; return; }
+  if (r.error) { $('#discBody').innerHTML = `<p class="muted">${esc(r.error)}</p>`; return; }
+  const perfFolders = (simTarget.tags || []).filter((t) => t.type === 'performer').map((t) => t.value);
+  if (!r.results.length) {
+    $('#discBody').innerHTML = `<p class="muted">Yeni içerik bulunamadı (${tr(r.gathered)} aday tarandı). data18/Yandex için gerçek Chrome profili gerekebilir.</p>`;
+    return;
+  }
+  const rows = r.results.map((x, i) => {
+    const sh = x.shared.map((t) => `<span class="chip ${t.type === 'performer' ? 'perf' : t.type}">${esc(t.value)}</span>`).join(' ');
+    return `<div class="item"><div class="main">
+      <div class="t"><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title || x.url)}</a></div>
+      <div class="meta">${esc(x.source)} · benzerlik ${(x.normScore * 100 | 0)}%</div><div>${sh}</div></div>
+      <button class="btn-mini disc-add" data-i="${i}">➕ ekle</button></div>`;
+  }).join('');
+  $('#discBody').innerHTML = `<p class="muted">${tr(r.gathered)} aday tarandı, ${tr(r.verifiedCount)} yeni içerik doğrulandı.</p>
+    <div class="row"><button id="discAddAll" class="btn btn-mini">Hepsini ekle (${r.results.length})</button>
+    <span class="muted">klasör: ${perfFolders.map(esc).join(', ') || '(oyuncu yok)'}</span></div>${rows}`;
+  const accept = async (items) => {
+    const resp = await api('/api/discover/accept', { method: 'POST', body: JSON.stringify({ items }) });
+    toast(`${tr(resp.added)} yeni link koleksiyona eklendi (export'a dahil)`, 'ok');
+  };
+  $('#discBody').querySelectorAll('.disc-add').forEach((b) => b.onclick = () => {
+    const x = r.results[+b.dataset.i];
+    accept([{ url: x.url, title: x.title, folders: perfFolders }]);
+    b.textContent = '✓ eklendi'; b.classList.add('on');
+  });
+  $('#discAddAll').onclick = () => {
+    accept(r.results.map((x) => ({ url: x.url, title: x.title, folders: perfFolders })));
+    $('#discAddAll').textContent = '✓ hepsi eklendi';
+  };
 }
 const _sc = $('#simClose'); if (_sc) _sc.onclick = () => $('#simModal').classList.remove('show');
 const _sm = $('#simModal'); if (_sm) _sm.addEventListener('click', (e) => { if (e.target.id === 'simModal') _sm.classList.remove('show'); });

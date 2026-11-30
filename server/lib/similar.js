@@ -70,4 +70,19 @@ function findSimilar(targetIndex, items, index, { weights = DEFAULT_WEIGHTS, lim
     .slice(0, limit);
 }
 
-module.exports = { buildIndex, findSimilar, DEFAULT_WEIGHTS, normKey, tagKey };
+/**
+ * İki etiket kümesinin ağırlıklı benzerliği (keşif doğrulaması için).
+ * @returns {{score, normScore, shared:[{type,value}]}}
+ */
+function scorePair(tagsA, tagsB, weights = DEFAULT_WEIGHTS) {
+  const bKeys = new Map();
+  for (const t of tagsB || []) bKeys.set(tagKey(t), t);
+  let score = 0; const shared = [];
+  for (const t of tagsA || []) {
+    if (bKeys.has(tagKey(t))) { score += weights[t.type] || 0; shared.push(t); }
+  }
+  let aW = 0; for (const t of tagsA || []) aW += weights[t.type] || 0;
+  return { score, normScore: aW ? Math.min(1, score / aW) : 0, shared };
+}
+
+module.exports = { buildIndex, findSimilar, scorePair, DEFAULT_WEIGHTS, normKey, tagKey };
