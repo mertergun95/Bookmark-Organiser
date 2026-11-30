@@ -18,6 +18,7 @@ const { parseFile, domainOf } = require('./lib/bookmarks');
 const { Store } = require('./lib/store');
 const pipeline = require('./lib/pipeline');
 const { buildPlan } = require('./lib/proposer');
+const similar = require('./lib/similar');
 const { applyDecisions } = require('./lib/apply');
 const exporter = require('./lib/exporter');
 
@@ -30,6 +31,7 @@ fs.mkdirSync(OUT_DIR, { recursive: true });
 const store = new Store(config.CACHE_DIR);
 let activeFile = fs.existsSync(config.DEFAULT_FILE) ? config.DEFAULT_FILE : null;
 let analyzeJob = { running: false, done: 0, total: 0, stats: null, error: null };
+let similarCache = null;
 
 function send(res, code, body, headers = {}) {
   const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
@@ -122,6 +124,29 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && p === '/api/analyze/status') {
       return send(res, 200, analyzeJob);
+    }
+
+    // Benzer yer imleri (yerel, ağırlıklı etiket örtüşmesi)
+    if (req.method === 'GET' && p === '/api/similar') {
+      const id = url.searchParams.get('id');
+      const items = itemsForPlan();
+      // İndeksi analiz sayısına göre önbelleğe al
+      const sig = items.filter((it) => it.tags && it.tags.length).length + ':' + items.length;
+      if (!similarCache || similarCache.sig !== sig) {
+        similarCache = { sig, items, index: similar.buildIndex(items) };
+      }
+      const targetIndex = similarCache.items.findIndex((it) => it.id === id);
+      if (targetIndex < 0) return send(res, 404, { error: 'yer imi bulunamadı' });
+      const target = similarCache.items[targetIndex];
+      const ranked = similar.findSimilar(targetIndex, similarCache.items, similarCache.index, { limit: 25 });
+      return send(res, 200, {
+        target: { id: target.id, title: target.title, url: target.url, tags: target.tags },
+        results: ranked.map((r) => {
+          const it = similarCache.items[r.index];
+          return { id: it.id, title: it.title, url: it.url, folders: it.currentFolders,
+            score: r.score, normScore: r.normScore, shared: r.shared };
+        }),
+      });
     }
 
     // Plan üret

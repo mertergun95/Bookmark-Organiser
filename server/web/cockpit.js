@@ -147,8 +147,10 @@ function renderAdds() {
     }).join('');
     const cur = it.current.length ? ' · şu an: ' + it.current.map(esc).join(', ') : ' · dosyasız';
     return `<div class="item"><div class="main"><div class="t">${esc(it.title || it.url)}</div>
-      <div class="meta">${esc(it.extractor || '-')}${cur}</div><div>${chips}</div></div></div>`;
+      <div class="meta">${esc(it.extractor || '-')}${cur}</div><div>${chips}</div></div>
+      <button class="btn-mini" data-similar="${esc(it.id)}">🔍 Benzerler</button></div>`;
   }).join('') || '<p class="muted">Eklenecek üyelik yok.</p>';
+  $('#addsList').querySelectorAll('[data-similar]').forEach((b) => b.onclick = () => showSimilar(b.dataset.similar));
   $('#addsList').querySelectorAll('[data-add]').forEach((c) => c.onclick = () => {
     const key = c.dataset.add, bucket = c.dataset.bucket, bucketOn = decisions.buckets[bucket];
     // Toggle: kovaya göre tersine al
@@ -189,3 +191,25 @@ $('#applyBtn').onclick = async () => {
 };
 
 refreshStatus();
+
+/* ---- Benzerler (yerel) ---- */
+async function showSimilar(id) {
+  const m = $('#simModal'); const body = $('#simBody');
+  m.classList.add('show');
+  body.innerHTML = '<p class="muted">Benzerler aranıyor…</p>';
+  const d = await api('/api/similar?id=' + encodeURIComponent(id));
+  if (d.error) { body.innerHTML = `<p class="muted">${esc(d.error)}</p>`; return; }
+  const tgTags = (d.target.tags || []).map((t) => `<span class="chip ${t.type === 'performer' ? 'perf' : t.type}">${esc(t.value)}</span>`).join(' ');
+  const rows = d.results.length ? d.results.map((r) => {
+    const sh = r.shared.map((t) => `<span class="chip ${t.type === 'performer' ? 'perf' : t.type}">${esc(t.value)}</span>`).join(' ');
+    const fold = r.folders && r.folders.length ? ' · ' + r.folders.map(esc).join(', ') : '';
+    return `<div class="item"><div class="main">
+      <div class="t"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title || r.url)}</a></div>
+      <div class="meta">benzerlik ${(r.normScore * 100 | 0)}%${fold}</div><div>${sh}</div></div></div>`;
+  }).join('') : '<p class="muted">Koleksiyonunda benzer bulunamadı (daha çok link analiz edilince artar).</p>';
+  body.innerHTML = `<div class="sim-target"><div class="t">${esc(d.target.title || d.target.url)}</div><div>${tgTags}</div></div>
+    <h4>Koleksiyonundaki benzerler (${d.results.length})</h4>${rows}
+    <p class="muted" style="margin-top:12px">İnternetten yeni içerik keşfi (data18/publicagent + genel arama) sonraki adımda eklenecek.</p>`;
+}
+const _sc = $('#simClose'); if (_sc) _sc.onclick = () => $('#simModal').classList.remove('show');
+const _sm = $('#simModal'); if (_sm) _sm.addEventListener('click', (e) => { if (e.target.id === 'simModal') _sm.classList.remove('show'); });
