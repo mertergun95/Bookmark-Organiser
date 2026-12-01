@@ -169,16 +169,25 @@ const server = http.createServer(async (req, res) => {
       if (discoverJob.running) return send(res, 409, { error: 'Keşif zaten çalışıyor' });
       const opts = JSON.parse((await readBody(req)) || '{}');
       const items = itemsForPlan();
-      const seed = items.find((it) => it.id === opts.id);
-      if (!seed) return send(res, 404, { error: 'tohum yer imi bulunamadı' });
+      let seed, label;
+      if (opts.term) {
+        // Serbest tema/tag/oyuncu araması (bir linke bağlı değil)
+        const type = ['performer', 'studio', 'category'].includes(opts.type) ? opts.type : 'performer';
+        seed = { url: '', title: opts.term, tags: [{ type, value: opts.term, confidence: 0.9 }] };
+        label = `${opts.term} (${type})`;
+      } else {
+        seed = items.find((it) => it.id === opts.id);
+        if (!seed) return send(res, 404, { error: 'tohum yer imi bulunamadı' });
+        seed = { url: seed.url, title: seed.title, tags: seed.tags };
+        label = seed.title;
+      }
       const existingUrls = new Set(items.map((it) => discover.normUrl(it.url)));
-      discoverJob = { running: true, done: 0, total: 0, result: null, error: null, seed: { title: seed.title, url: seed.url } };
+      discoverJob = { running: true, done: 0, total: 0, result: null, error: null, seed: { title: label, url: seed.url } };
       (async () => {
         const fetcher = new Fetcher({ userDataDir: opts.profile });
         try {
           await fetcher.launch();
-          const r = await discover.discover(
-            { url: seed.url, title: seed.title, tags: seed.tags },
+          const r = await discover.discover(seed,
             { existingUrls, fetcher, useYandex: opts.useYandex !== false,
               verifyLimit: opts.verifyLimit || 12,
               onProgress: (d, n) => { discoverJob.done = d; discoverJob.total = n; } }

@@ -28,9 +28,8 @@ async function searchOne(term, deps) {
  * @returns {Promise<Array<{url,title,source}>>}
  */
 async function search(terms = {}, deps = {}) {
-  const queries = []
-    .concat((terms.performers || []).slice(0, 2))
-    .concat((terms.categories || []).slice(0, 1));
+  const base = (terms.primary && terms.primary.length) ? terms.primary : (terms.performers || []);
+  const queries = [...new Set([].concat(base.slice(0, 2)).concat((terms.categories || []).slice(0, 1)))];
   const results = [];
   for (const q of queries) results.push(...await searchOne(q, deps));
   const seen = new Set();

@@ -238,7 +238,11 @@ async function pollDiscover() {
 function renderDiscover(r) {
   if (!r) { $('#discBody').innerHTML = '<p class="muted">Sonuç yok.</p>'; return; }
   if (r.error) { $('#discBody').innerHTML = `<p class="muted">${esc(r.error)}</p>`; return; }
-  const perfFolders = (simTarget.tags || []).filter((t) => t.type === 'performer').map((t) => t.value);
+  const perfFolders = (function () {
+    let f = (simTarget.tags || []).filter((t) => t.type === 'performer').map((t) => t.value);
+    if (!f.length) f = (simTarget.tags || []).map((t) => t.value); // tema/stüdyo keşfinde terimi klasör yap
+    return f;
+  })();
   if (!r.results.length) {
     $('#discBody').innerHTML = `<p class="muted">Yeni içerik bulunamadı (${tr(r.gathered)} aday tarandı). data18/Yandex için gerçek Chrome profili gerekebilir.</p>`;
     return;
@@ -269,3 +273,22 @@ function renderDiscover(r) {
 }
 const _sc = $('#simClose'); if (_sc) _sc.onclick = () => $('#simModal').classList.remove('show');
 const _sm = $('#simModal'); if (_sm) _sm.addEventListener('click', (e) => { if (e.target.id === 'simModal') _sm.classList.remove('show'); });
+
+/* ---- Serbest tema/oyuncu ile keşif (bir linke bağlı değil) ---- */
+function openDiscoverModal(meta) {
+  simTarget = meta;
+  $('#simModal').classList.add('show');
+  const tg = (meta.tags || []).map((t) => `<span class="chip ${t.type === 'performer' ? 'perf' : t.type}">${esc(t.value)}</span>`).join(' ');
+  $('#simBody').innerHTML = `<div class="sim-target"><div class="t">🌐 Keşif: ${esc(meta.title)}</div><div>${tg}</div></div><div id="discBody"></div>`;
+}
+const _td = $('#termDiscBtn');
+if (_td) _td.onclick = async () => {
+  const term = $('#termInput').value.trim();
+  if (!term) return toast('Bir terim gir', 'err');
+  const type = $('#termType').value;
+  openDiscoverModal({ title: term, tags: [{ type, value: term }] });
+  $('#discBody').innerHTML = '<p class="muted">Aranıyor ve doğrulanıyor…</p>';
+  const r = await api('/api/discover/start', { method: 'POST', body: JSON.stringify({ term, type, useYandex: $('#termYandex').checked, profile: $('#profile').value.trim() || undefined }) });
+  if (r.error) { $('#discBody').innerHTML = `<p class="muted">${esc(r.error)}</p>`; return; }
+  pollDiscover();
+};

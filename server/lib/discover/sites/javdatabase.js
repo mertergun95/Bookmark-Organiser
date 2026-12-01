@@ -22,7 +22,8 @@ async function searchOne(term, deps) {
 }
 
 async function search(terms = {}, deps = {}) {
-  const queries = (terms.performers || []).slice(0, 2);
+  const base = (terms.primary && terms.primary.length) ? terms.primary : (terms.performers || []);
+  const queries = base.slice(0, 2);
   const results = [];
   for (const q of queries) results.push(...await searchOne(q, deps));
   const seen = new Set();

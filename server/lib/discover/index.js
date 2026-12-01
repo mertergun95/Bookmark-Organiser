@@ -19,13 +19,14 @@ const similar = require('../similar');
 
 const normUrl = (u) => (u || '').replace(/\/+$/, '').replace(/^https?:\/\/(www\.)?/, '').toLowerCase();
 
-async function gather(performers, studios, categories, { fetcher, useYandex }) {
+async function gather(terms, { fetcher, useYandex }) {
+  const { performers = [], studios = [], categories = [], primary = [] } = terms;
   const cands = [];
-  // 1) ÖNCELİK: değerli site adaptörleri (scenedex gibi yapısal arama/tag/filtre)
-  cands.push(...await sites.searchAll({ performers, studios, categories }, { fetcher }));
-  // 2) Genel arama motorları (genişlik)
+  // 1) ÖNCELİK: değerli site adaptörleri (scenedex, javdatabase — yapısal arama/tag)
+  cands.push(...await sites.searchAll({ performers, studios, categories, primary }, { fetcher }));
+  // 2) Genel arama motorları (genişlik) — birincil terimlerle
   const studio = studios[0] || '';
-  for (const q of performers.slice(0, 2)) {
+  for (const q of primary.slice(0, 2)) {
     for (const query of [`${q} porn`, `${q} ${studio}`.trim(), `${q} site:data18.com`]) {
       cands.push(...await ddg.search(query));
     }
@@ -42,17 +43,20 @@ async function gather(performers, studios, categories, { fetcher, useYandex }) {
  * @param {object} opts { existingUrls:Set, fetcher, verifyLimit, useYandex, threshold, onProgress }
  */
 async function discover(seed, opts = {}) {
-  const { existingUrls = new Set(), fetcher, verifyLimit = 12, useYandex = true, threshold = 2, onProgress } = opts;
+  const { existingUrls = new Set(), fetcher, verifyLimit = 12, useYandex = true, onProgress } = opts;
   const performers = (seed.tags || []).filter((t) => t.type === 'performer').map((t) => t.value);
   const studios = (seed.tags || []).filter((t) => t.type === 'studio').map((t) => t.value);
   const categories = (seed.tags || []).filter((t) => t.type === 'category').map((t) => t.value);
-  if (!performers.length && !studios.length) {
-    return { error: 'Bu linkte arama yapacak oyuncu/stüdyo etiketi yok (önce analiz edilmeli).' };
+  if (!performers.length && !studios.length && !categories.length) {
+    return { error: 'Arama yapacak oyuncu/stüdyo/tema etiketi yok (önce analiz edilmeli).' };
   }
-  const queryTerms = performers.slice(0, 2).concat(studios.slice(0, 1));
+  // Birincil terimler: oyuncu > tema > stüdyo. Oyuncu varsa eşik yüksek (kesin).
+  const primary = performers.length ? performers : (categories.length ? categories : studios);
+  const threshold = opts.threshold ?? (performers.length ? 2 : 1);
+  const queryTerms = primary.slice(0, 2);
 
   // 2) Topla
-  const raw = await gather(performers.length ? performers : studios, studios, categories, { fetcher, useYandex });
+  const raw = await gather({ performers, studios, categories, primary }, { fetcher, useYandex });
 
   // 3) Süz + tekille + eldekileri ve tohumu ele
   const seedKey = normUrl(seed.url);
