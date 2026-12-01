@@ -88,6 +88,7 @@ function extract(html, url) {
     categories,
     title: title || null,
     description: description || null,
+    image: metaContent(root, ['og:image', 'twitter:image']) || null,
   };
 }
 

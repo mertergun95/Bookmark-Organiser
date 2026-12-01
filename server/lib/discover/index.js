@@ -43,7 +43,7 @@ async function gather(terms, { fetcher, useYandex }) {
  * @param {object} opts { existingUrls:Set, fetcher, verifyLimit, useYandex, threshold, onProgress }
  */
 async function discover(seed, opts = {}) {
-  const { existingUrls = new Set(), fetcher, verifyLimit = 12, useYandex = true, onProgress } = opts;
+  const { existingUrls = new Set(), fetcher, verifyLimit = 12, useYandex = true, useReverseImage = false, onProgress } = opts;
   const performers = (seed.tags || []).filter((t) => t.type === 'performer').map((t) => t.value);
   const studios = (seed.tags || []).filter((t) => t.type === 'studio').map((t) => t.value);
   const categories = (seed.tags || []).filter((t) => t.type === 'category').map((t) => t.value);
@@ -56,7 +56,14 @@ async function discover(seed, opts = {}) {
   const queryTerms = primary.slice(0, 2);
 
   // 2) Topla
-  const raw = await gather({ performers, studios, categories, primary }, { fetcher, useYandex });
+  let raw = await gather({ performers, studios, categories, primary }, { fetcher, useYandex });
+  // 2b) Yandex tersine görsel (sahnenin küçük resmiyle görsel-benzerler)
+  let reverseBlocked = false;
+  if (useReverseImage && seed.image && fetcher) {
+    const ri = await yandex.reverseImage(seed.image, { fetcher });
+    reverseBlocked = ri.blocked;
+    raw = raw.concat(ri.results);
+  }
 
   // 3) Süz + tekille + eldekileri ve tohumu ele
   const seedKey = normUrl(seed.url);
@@ -94,6 +101,7 @@ async function discover(seed, opts = {}) {
     gathered: candidates.length,
     verifiedCount: verified.length,
     results: verified,
+    reverseImage: useReverseImage ? (seed.image ? (reverseBlocked ? 'blocked' : 'ok') : 'no-image') : 'off',
   };
 }
 

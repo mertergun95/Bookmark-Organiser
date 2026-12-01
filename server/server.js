@@ -67,6 +67,7 @@ function itemsForPlan() {
       status: rec ? rec.status : 'unanalyzed',
       extractor: rec ? rec.extractor : null,
       tags: rec ? rec.tags : [],
+      image: rec && rec.extracted ? rec.extracted.image : null,
     };
   });
 }
@@ -178,7 +179,7 @@ const server = http.createServer(async (req, res) => {
       } else {
         seed = items.find((it) => it.id === opts.id);
         if (!seed) return send(res, 404, { error: 'tohum yer imi bulunamadı' });
-        seed = { url: seed.url, title: seed.title, tags: seed.tags };
+        seed = { url: seed.url, title: seed.title, tags: seed.tags, image: seed.image };
         label = seed.title;
       }
       const existingUrls = new Set(items.map((it) => discover.normUrl(it.url)));
@@ -189,6 +190,7 @@ const server = http.createServer(async (req, res) => {
           await fetcher.launch();
           const r = await discover.discover(seed,
             { existingUrls, fetcher, useYandex: opts.useYandex !== false,
+              useReverseImage: !!opts.useReverseImage,
               verifyLimit: opts.verifyLimit || 12,
               onProgress: (d, n) => { discoverJob.done = d; discoverJob.total = n; } }
           );

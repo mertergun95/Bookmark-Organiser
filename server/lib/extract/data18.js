@@ -45,6 +45,7 @@ function extract(html, url) {
     categories: [...new Set([...cats, ...base.categories])].slice(0, 15),
     title: base.title,
     description: base.description,
+    image: base.image || null,
   };
 }
 

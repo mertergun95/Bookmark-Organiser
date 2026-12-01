@@ -30,6 +30,7 @@ function extract(html, url) {
     categories: [...new Set([...tags, ...(base.categories || [])])].slice(0, 20),
     title: base.title,
     description: base.description,
+    image: base.image || null,
   };
 }
 

@@ -213,7 +213,8 @@ async function showSimilar(id) {
     <h4>Koleksiyonundaki benzerler (${d.results.length})</h4>${rows}
     <div class="disc-head">
       <h4>İnternetten yeni içerik keşfi</h4>
-      <label class="chk"><input type="checkbox" id="discYandex"> Yandex de kullan</label>
+      <label class="chk"><input type="checkbox" id="discYandex"> Yandex</label>
+      <label class="chk"><input type="checkbox" id="discRevImg"> Görsel benzerlik</label>
       <button id="discBtn" class="btn btn-primary btn-mini">🌐 Keşfet</button>
     </div>
     <div id="discBody"></div>`;
@@ -221,7 +222,8 @@ async function showSimilar(id) {
 }
 async function startDiscover(id) {
   const useYandex = $('#discYandex').checked;
-  const r = await api('/api/discover/start', { method: 'POST', body: JSON.stringify({ id, useYandex, profile: $('#profile').value.trim() || undefined }) });
+  const useReverseImage = $('#discRevImg') ? $('#discRevImg').checked : false;
+  const r = await api('/api/discover/start', { method: 'POST', body: JSON.stringify({ id, useYandex, useReverseImage, profile: $('#profile').value.trim() || undefined }) });
   if (r.error) return toast(r.error, 'err');
   $('#discBody').innerHTML = '<p class="muted">Aranıyor ve doğrulanıyor… (biraz sürebilir)</p>';
   pollDiscover();
@@ -254,7 +256,9 @@ function renderDiscover(r) {
       <div class="meta">${esc(x.source)} · benzerlik ${(x.normScore * 100 | 0)}%</div><div>${sh}</div></div>
       <button class="btn-mini disc-add" data-i="${i}">➕ ekle</button></div>`;
   }).join('');
-  $('#discBody').innerHTML = `<p class="muted">${tr(r.gathered)} aday tarandı, ${tr(r.verifiedCount)} yeni içerik doğrulandı.</p>
+  const riNote = r.reverseImage === 'blocked' ? ' · görsel arama captcha\'ya takıldı (gerçek profil gerekir)'
+    : r.reverseImage === 'no-image' ? ' · bu linkte görsel yok' : '';
+  $('#discBody').innerHTML = `<p class="muted">${tr(r.gathered)} aday tarandı, ${tr(r.verifiedCount)} yeni içerik doğrulandı.${riNote}</p>
     <div class="row"><button id="discAddAll" class="btn btn-mini">Hepsini ekle (${r.results.length})</button>
     <span class="muted">klasör: ${perfFolders.map(esc).join(', ') || '(oyuncu yok)'}</span></div>${rows}`;
   const accept = async (items) => {

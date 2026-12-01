@@ -41,6 +41,7 @@ function extract(html, url) {
     categories: genres,
     title,
     description: base.description,
+    image: base.image || null,
   };
 }
 
