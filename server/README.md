@@ -79,6 +79,23 @@ web/                 onay kokpiti (statik)
 studio, site, categories, title, description}`), sonra `lib/extract/index.js`
 içindeki `SITE_EXTRACTORS` haritasına ekle.
 
+## Keşif & "değerli site" arama adaptörleri
+
+Keşif (bir linke benzer YENİ içerik bulma) şu sırayla kaynak kullanır:
+1. **Değerli site adaptörleri** (yapısal arama/tag/filtre) — `lib/discover/sites/`
+   (ör. **scenedex.org**: oyuncu/tag ile kendi aramasını kullanıp temiz sahne
+   URL'leri döndürür). En isabetli kaynak; önce bunlar denenir.
+2. **DuckDuckGo** (genel, güvenilir), sonra **Yandex** (geniş; captcha'da atlar).
+
+Adaylar allowlist (`lib/discover/allowlist.js`) ile süzülür, koleksiyonda
+olanlar elenir, kalanlar **derin doğrulamadan** geçer (sayfa açılıp içerikten
+etiket çıkarılır, tohumla benzerlik hesaplanır).
+
+Yeni değerli site eklemek: `lib/discover/sites/<site>.js` yaz
+(`search({performers,studios,categories}, {fetcher}) -> [{url,title,source}]`),
+`lib/discover/sites/index.js`'e ekle; sayfa yapısı zenginse bir de
+`lib/extract/<site>.js` çıkarıcısı yaz.
+
 ## Sınırlar / notlar
 
 - İçerik okuyan bir sistem link başına ~2–4 sn sürer; on binlerce link saatler

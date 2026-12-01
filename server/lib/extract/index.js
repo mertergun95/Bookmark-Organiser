@@ -7,6 +7,7 @@ const generic = require('./generic');
 const SITE_EXTRACTORS = {
   'data18.com': require('./data18'),
   'publicagent.com': require('./publicagent'),
+  'scenedex.org': require('./scenedex'),
   // İleride: pornhub, xvideos, xhamster, blacked, tushy, vixen, teamskeet...
 };
 

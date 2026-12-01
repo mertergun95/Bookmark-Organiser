@@ -11,6 +11,7 @@
  */
 const ddg = require('./engines/ddg');
 const yandex = require('./engines/yandex');
+const sites = require('./sites');
 const allow = require('./allowlist');
 const extractor = require('../extract');
 const tagger = require('../tagger');
@@ -18,15 +19,18 @@ const similar = require('../similar');
 
 const normUrl = (u) => (u || '').replace(/\/+$/, '').replace(/^https?:\/\/(www\.)?/, '').toLowerCase();
 
-async function gather(performers, studios, { fetcher, useYandex }) {
+async function gather(performers, studios, categories, { fetcher, useYandex }) {
   const cands = [];
+  // 1) ÖNCELİK: değerli site adaptörleri (scenedex gibi yapısal arama/tag/filtre)
+  cands.push(...await sites.searchAll({ performers, studios, categories }, { fetcher }));
+  // 2) Genel arama motorları (genişlik)
   const studio = studios[0] || '';
-  for (const p of performers.slice(0, 2)) {
-    for (const q of [`${p} porn`, `${p} ${studio}`.trim(), `${p} site:data18.com`]) {
-      cands.push(...await ddg.search(q));
+  for (const q of performers.slice(0, 2)) {
+    for (const query of [`${q} porn`, `${q} ${studio}`.trim(), `${q} site:data18.com`]) {
+      cands.push(...await ddg.search(query));
     }
     if (useYandex && fetcher) {
-      const y = await yandex.search(`${p} porn`, { fetcher });
+      const y = await yandex.search(`${q} porn`, { fetcher });
       cands.push(...y.results);
     }
   }
@@ -41,13 +45,14 @@ async function discover(seed, opts = {}) {
   const { existingUrls = new Set(), fetcher, verifyLimit = 12, useYandex = true, threshold = 2, onProgress } = opts;
   const performers = (seed.tags || []).filter((t) => t.type === 'performer').map((t) => t.value);
   const studios = (seed.tags || []).filter((t) => t.type === 'studio').map((t) => t.value);
+  const categories = (seed.tags || []).filter((t) => t.type === 'category').map((t) => t.value);
   if (!performers.length && !studios.length) {
     return { error: 'Bu linkte arama yapacak oyuncu/stüdyo etiketi yok (önce analiz edilmeli).' };
   }
   const queryTerms = performers.slice(0, 2).concat(studios.slice(0, 1));
 
   // 2) Topla
-  const raw = await gather(performers.length ? performers : studios, studios, { fetcher, useYandex });
+  const raw = await gather(performers.length ? performers : studios, studios, categories, { fetcher, useYandex });
 
   // 3) Süz + tekille + eldekileri ve tohumu ele
   const seedKey = normUrl(seed.url);
@@ -70,11 +75,12 @@ async function discover(seed, opts = {}) {
     if (!fetcher) break;
     const res = await fetcher.fetchOne(c.url);
     if (res.status !== 'ok' || !res.html) continue;
-    let tags = [];
-    try { tags = tagger.toTags(extractor.extract(res.html, c.url).data); } catch (e) { continue; }
+    let ex, tags = [];
+    try { ex = extractor.extract(res.html, c.url); tags = tagger.toTags(ex.data); } catch (e) { continue; }
     const sim = similar.scorePair(seed.tags, tags);
     if (sim.score >= threshold) {
-      verified.push({ url: c.url, title: c.title, source: c.source, tags, score: sim.score, normScore: sim.normScore, shared: sim.shared });
+      verified.push({ url: c.url, title: (ex.data && ex.data.title) || c.title, source: c.source,
+        tags, score: sim.score, normScore: sim.normScore, shared: sim.shared });
     }
   }
   verified.sort((a, b) => b.score - a.score);

@@ -14,6 +14,7 @@ const ADULT_DOMAINS = new Set([
   'erothots1.com', 'watchporn.to', 'hdporn92.com', 'swingerpornfun.com', 'trendyporn.com',
   'pimpbunny.com', 'vip4k.com', 'hqporner.com', 'porntn.com', 'fuqer.com', 'pornzog.com',
   'cuckhunter.com', 'bbcsurprise.com', 'dogfartnetwork.com', 'adulttime.com', 'bangbros.com',
+  'scenedex.org', 'digitalplayground.com', 'realitykings.com', 'babes.com', 'twistys.com',
 ]);
 
 function hostOf(url) {
