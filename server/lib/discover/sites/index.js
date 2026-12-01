@@ -4,8 +4,9 @@
  * Yeni bir değerli site eklemek: adaptör dosyası yazıp buraya ekle.
  */
 const scenedex = require('./scenedex');
+const javdatabase = require('./javdatabase');
 
-const SITE_ADAPTERS = [scenedex];
+const SITE_ADAPTERS = [scenedex, javdatabase];
 
 /** Tüm site adaptörlerini çalıştırıp adayları birleştirir (yapısal kaynaklar). */
 async function searchAll(terms, deps = {}) {

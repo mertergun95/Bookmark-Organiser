@@ -15,6 +15,8 @@ const ADULT_DOMAINS = new Set([
   'pimpbunny.com', 'vip4k.com', 'hqporner.com', 'porntn.com', 'fuqer.com', 'pornzog.com',
   'cuckhunter.com', 'bbcsurprise.com', 'dogfartnetwork.com', 'adulttime.com', 'bangbros.com',
   'scenedex.org', 'digitalplayground.com', 'realitykings.com', 'babes.com', 'twistys.com',
+  'javdatabase.com', 'iafd.com', 'freeones.com', 'indexxx.com', 'stashdb.org', 'thenude.com',
+  'javlibrary.com', 'r18.dev', 'missav.com', 'javguru.com',
 ]);
 
 function hostOf(url) {
